@@ -2,7 +2,7 @@ const demo = document.querySelector(".demo");
 const modeLabel = document.querySelector("#demo-mode");
 const controls = demo.querySelectorAll("[data-preview]");
 const labels = {
-  region: "区域截图",
+  region: "截图编辑",
   color: "屏幕取色",
   scroll: "滚动长截图",
   record: "视频录制"

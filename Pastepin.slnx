@@ -1,9 +1,0 @@
-<Solution>
-  <Folder Name="/src/">
-    <Project Path="src/Pastepin.Core/Pastepin.Core.csproj" />
-    <Project Path="src/Pastepin/Pastepin.csproj" />
-  </Folder>
-  <Folder Name="/tests/">
-    <Project Path="tests/Pastepin.Core.Checks/Pastepin.Core.Checks.csproj" />
-  </Folder>
-</Solution>
