@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Pastepin 是 Windows 11 的本地截图和录屏工具。支持屏幕取色、滚动长截图和标注，提供免安装版与精简版。">
-  <meta name="theme-color" content="#10251e">
+  <meta name="description" content="Pastepin 是 Windows 11 的本地截图与录屏工具，支持取色、长截图和标注，提供免安装版与精简版。">
+  <meta name="theme-color" content="#f8f9f4">
   <meta property="og:title" content="Pastepin · Windows 11 截图与录屏">
   <meta property="og:description" content="从系统托盘开启截图、取色、长图和录屏。">
   <title>Pastepin · Windows 11 截图与录屏</title>
@@ -14,85 +14,108 @@
 </head>
 <body>
   <a class="skip-link" href="#main">跳至主要内容</a>
-
   <header class="site-header">
     <div class="shell header-inner">
       <a href="/" class="brand" aria-label="Pastepin 首页">
         <img src="/assets/pastepin.png" alt="" width="34" height="34">
         <span>Pastepin</span>
       </a>
-      <nav class="site-nav" aria-label="主要导航">
-        <a href="#features">功能</a>
-        <a href="#download">下载</a>
-      </nav>
       <a class="repo-link" href="https://github.com/Linkyyy/pastepin">GitHub <span aria-hidden="true">↗</span></a>
     </div>
   </header>
 
-  <main id="main">
+  <main id="main" class="shell">
     <section class="hero" aria-labelledby="intro-title">
-      <div class="shell hero-layout">
-        <div class="hero-copy">
-          <p class="platform"><span class="icon icon-windows" aria-hidden="true"></span> Windows 11 · x64</p>
-          <h1 id="intro-title">屏幕所见，<br><em>随手留下。</em></h1>
-          <p class="hero-lede">用快捷键截图、取色、截长图和录屏。<br class="wide-break">从系统托盘开始，所有文件在本地处理。</p>
-          <div class="hero-actions">
-            <a class="button button-primary" href="#download">
-              <span class="icon icon-download" aria-hidden="true"></span> 选择下载版本
-            </a>
-            <a class="guide-link" href="#features">查看功能 <span aria-hidden="true">↘</span></a>
+      <div class="hero-copy">
+        <p class="platform"><span class="status-dot" aria-hidden="true"></span> 为 Windows 11 打造</p>
+        <h1 id="intro-title">屏幕所见，<br><em>随手留下。</em></h1>
+        <p class="hero-lede">截图、取色、滚动长截图、录屏。<br class="wide-break">从系统托盘打开，用快捷键开始。</p>
+        <div class="hero-actions">
+          <a class="button button-primary" href="#download">
+            <span class="icon icon-download" aria-hidden="true"></span> 选择下载版本
+          </a>
+          <a class="guide-link" href="#setup">使用方式 <span aria-hidden="true">↓</span></a>
+        </div>
+        <p class="download-detail">Windows x64 · 免安装版 EXE · 精简版 ZIP</p>
+      </div>
+
+      <figure class="demo" data-mode="region" aria-label="Pastepin 功能演示">
+        <div class="demo-window">
+          <div class="demo-topbar">
+            <div class="demo-title"><img src="/assets/pastepin.png" alt="" width="20" height="20"> Pastepin</div>
+            <div class="demo-window-label"><span class="demo-mode" id="demo-mode" aria-live="polite">区域截图</span><span class="demo-label">界面示意</span></div>
+          </div>
+          <div class="demo-visual" aria-hidden="true">
+            <img class="demo-photo" src="/assets/capture-demo.webp" alt="" width="1320" height="880" fetchpriority="high">
+            <div class="demo-layer preview-region">
+              <div class="select-area">
+                <span class="size-bubble">1120 × 680 px</span>
+                <i class="handle top-left"></i><i class="handle top-right"></i>
+                <i class="handle bottom-left"></i><i class="handle bottom-right"></i>
+              </div>
+              <div class="capture-toolbar">
+                <span class="icon icon-region"></span><span>↗</span><span>T</span><span>▦</span>
+                <span class="toolbar-divider"></span><span class="tool-ok">✓</span>
+              </div>
+            </div>
+            <div class="demo-layer preview-color">
+              <span class="crosshair"></span>
+              <div class="sample-panel"><span class="sample-color"></span><div><strong>#286F70</strong><span>HEX · 原始像素</span></div></div>
+            </div>
+            <div class="demo-layer preview-scroll">
+              <div class="page-stack">
+                <div class="page-roof"><span></span><span></span></div>
+                <div class="page-slice first-slice"></div>
+                <div class="page-seam"><span>重叠区域</span></div>
+                <div class="page-slice second-slice"></div>
+              </div>
+            </div>
+            <div class="demo-layer preview-record">
+              <div class="record-outline"></div>
+              <div class="record-toolbar"><span class="record-dot"></span><strong>00:12</strong><span class="toolbar-divider"></span><span>MP4 · 30 FPS</span></div>
+            </div>
           </div>
         </div>
+        <figcaption class="demo-controls" aria-label="切换功能演示">
+          <button type="button" data-preview="region" aria-pressed="true" aria-controls="demo-mode"><span class="icon icon-region" aria-hidden="true"></span>截图</button>
+          <button type="button" data-preview="color" aria-pressed="false" aria-controls="demo-mode"><span class="icon icon-color" aria-hidden="true"></span>取色</button>
+          <button type="button" data-preview="scroll" aria-pressed="false" aria-controls="demo-mode"><span class="icon icon-scroll" aria-hidden="true"></span>长截图</button>
+          <button type="button" data-preview="record" aria-pressed="false" aria-controls="demo-mode"><span class="icon icon-record" aria-hidden="true"></span>录屏</button>
+        </figcaption>
+      </figure>
+    </section>
 
-        <figure class="demo" data-mode="region" aria-label="Pastepin 功能演示">
-          <div class="demo-window">
-            <div class="demo-topbar">
-              <div class="demo-title"><img src="/assets/pastepin.png" alt="" width="20" height="20"> Pastepin</div>
-              <div class="demo-window-label"><span class="demo-mode" id="demo-mode" aria-live="polite">区域截图</span><span class="demo-label">界面示意</span></div>
-            </div>
-            <div class="demo-visual" aria-hidden="true">
-              <img class="demo-photo" src="/assets/capture-demo.webp" alt="" width="1320" height="880" fetchpriority="high">
-              <div class="demo-layer preview-region">
-                <div class="select-area">
-                  <span class="size-bubble">1120 × 680 px</span>
-                  <i class="handle top-left"></i><i class="handle top-right"></i>
-                  <i class="handle bottom-left"></i><i class="handle bottom-right"></i>
-                </div>
-                <div class="capture-toolbar">
-                  <span class="icon icon-region"></span><span>↗</span><span>T</span><span>▦</span>
-                  <span class="toolbar-divider"></span><span class="tool-ok">✓</span>
-                </div>
-              </div>
-              <div class="demo-layer preview-color">
-                <span class="crosshair"></span>
-                <div class="sample-panel"><span class="sample-color"></span><div><strong>#286F70</strong><span>HEX · 原始像素</span></div></div>
-              </div>
-              <div class="demo-layer preview-scroll">
-                <div class="page-stack">
-                  <div class="page-roof"><span></span><span></span></div>
-                  <div class="page-slice first-slice"></div>
-                  <div class="page-seam"><span>重叠区域</span></div>
-                  <div class="page-slice second-slice"></div>
-                </div>
-              </div>
-              <div class="demo-layer preview-record">
-                <div class="record-outline"></div>
-                <div class="record-toolbar"><span class="record-dot"></span><strong>00:12</strong><span class="toolbar-divider"></span><span>MP4 · 30 FPS</span></div>
-              </div>
-            </div>
-          </div>
-          <figcaption class="demo-controls" aria-label="切换功能演示">
-            <button type="button" data-preview="region" aria-pressed="true" aria-controls="demo-mode"><span class="icon icon-region" aria-hidden="true"></span>截图</button>
-            <button type="button" data-preview="color" aria-pressed="false" aria-controls="demo-mode"><span class="icon icon-color" aria-hidden="true"></span>取色</button>
-            <button type="button" data-preview="scroll" aria-pressed="false" aria-controls="demo-mode"><span class="icon icon-scroll" aria-hidden="true"></span>长截图</button>
-            <button type="button" data-preview="record" aria-pressed="false" aria-controls="demo-mode"><span class="icon icon-record" aria-hidden="true"></span>录屏</button>
-          </figcaption>
-        </figure>
+    <section class="features" id="features" aria-labelledby="features-title">
+      <div class="section-title">
+        <h2 id="features-title">屏幕工具，都在托盘</h2>
+        <p>快捷键可更改，图片和视频留在电脑上。</p>
+      </div>
+      <div class="feature-grid">
+        <article class="feature">
+          <span class="feature-icon mint"><span class="icon icon-region" aria-hidden="true"></span></span>
+          <h3>截图与标注</h3>
+          <p>截取区域、窗口或显示器，再裁剪、加文字、画箭头或打马赛克。</p>
+        </article>
+        <article class="feature">
+          <span class="feature-icon lilac"><span class="icon icon-color" aria-hidden="true"></span></span>
+          <h3>屏幕取色</h3>
+          <p>放大鼠标指向的像素，点击复制 HEX、RGB 或 HSL。</p>
+        </article>
+        <article class="feature">
+          <span class="feature-icon peach"><span class="icon icon-scroll" aria-hidden="true"></span></span>
+          <h3>滚动长截图</h3>
+          <p>手动滚动，自动拼接画面。确认预览后导出 PNG。</p>
+        </article>
+        <article class="feature">
+          <span class="feature-icon blue"><span class="icon icon-record" aria-hidden="true"></span></span>
+          <h3>视频录制</h3>
+          <p>可独立开启系统声音与麦克风，支持暂停并保存为 H.264 MP4。</p>
+        </article>
       </div>
     </section>
 
-    <section class="shell downloads" id="download" aria-labelledby="download-title">
-      <div class="section-title" id="setup">
+    <section class="downloads" id="download" aria-labelledby="download-title">
+      <div class="section-title">
         <h2 id="download-title">下载 Pastepin</h2>
         <p>两种版本均适用于 Windows 11 x64，功能相同。</p>
       </div>
@@ -129,37 +152,9 @@
         </article>
       </div>
 
-      <p class="launch-note">启动后在系统托盘打开 Pastepin，或按 <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>F1</kbd> 截取区域。</p>
+      <p class="launch-note" id="setup">启动后在系统托盘打开 Pastepin，或按 <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>F1</kbd> 截取区域。</p>
     </section>
 
-    <section class="shell features" id="features" aria-labelledby="features-title">
-      <div class="section-title">
-        <h2 id="features-title">常用工具，一个托盘</h2>
-        <p>快捷键可更改，图片和视频留在电脑上。</p>
-      </div>
-      <div class="feature-grid">
-        <article class="feature">
-          <span class="feature-icon mint"><span class="icon icon-region" aria-hidden="true"></span></span>
-          <h3>截图与标注</h3>
-          <p>选取区域、窗口或显示器，补充箭头、文字或马赛克后复制或保存。</p>
-        </article>
-        <article class="feature">
-          <span class="feature-icon lilac"><span class="icon icon-color" aria-hidden="true"></span></span>
-          <h3>屏幕取色</h3>
-          <p>放大鼠标指向的像素，点击复制 HEX、RGB 或 HSL。</p>
-        </article>
-        <article class="feature">
-          <span class="feature-icon peach"><span class="icon icon-scroll" aria-hidden="true"></span></span>
-          <h3>滚动长截图</h3>
-          <p>手动滚动时自动拼接，支持预览、撤销上一段和 PNG 导出。</p>
-        </article>
-        <article class="feature">
-          <span class="feature-icon blue"><span class="icon icon-record" aria-hidden="true"></span></span>
-          <h3>视频录制</h3>
-          <p>可独立开启系统声音与麦克风，支持暂停并保存为 H.264 MP4。</p>
-        </article>
-      </div>
-    </section>
   </main>
 
   <footer class="site-footer">
