@@ -2,6 +2,8 @@
 
 Pastepin 是 Windows 11 的本地截图和录屏工具。启动后从系统托盘或全局快捷键打开各工具。快捷键可以在托盘菜单中修改或清除。
 
+[下载 Windows x64 独立版](https://raw.githubusercontent.com/Linkyyy/pastepin/bd7de311dbad20bd89e145c42ee716b7ad83bd3a/Pastepin-win-x64.exe)，双击 `Pastepin-win-x64.exe` 即可启动。程序自带 .NET 运行时。发行版附带 [第三方许可和声明](https://raw.githubusercontent.com/Linkyyy/pastepin/bd7de311dbad20bd89e145c42ee716b7ad83bd3a/Pastepin-win-x64-notices.txt)。
+
 | 功能 | 默认快捷键 | 操作 |
 | --- | --- | --- |
 | 区域截图 | Ctrl+Shift+F1 | 拖动选区，Esc 取消 |
@@ -28,17 +30,12 @@ dotnet build Pastepin.slnx -c Release
 dotnet run --project src/Pastepin/Pastepin.csproj -c Release
 ```
 
-第二条命令在 Windows 11 上运行。便携发行包需要 Windows x64 版 **.NET 10 Desktop Runtime**。解压到同一目录后双击 `Pastepin.exe`。Windows 11 N 版的录制需要 Media Feature Pack。
+第二条命令在 Windows 11 上运行。Windows 11 N 版的录制需要 Media Feature Pack。
 
-以下命令发布便携目录。发布后用 PowerShell 将目录内容打包成 ZIP。
+以下命令发布单文件自包含版。生成的 `artifacts/standalone-win-x64/Pastepin.exe` 可直接运行，发布文件命名为 `Pastepin-win-x64.exe`。
 
 ```text
-dotnet publish src/Pastepin/Pastepin.csproj -c Release -r win-x64 --self-contained false -p:CopyOutputSymbolsToPublishDirectory=false -o artifacts/win-x64
-```
-
-```powershell
-$files = Get-ChildItem ./artifacts/win-x64 -File | Where-Object Extension -ne '.pdb'
-Compress-Archive -Path $files.FullName -DestinationPath ./artifacts/Pastepin-win-x64.zip -Force
+dotnet publish src/Pastepin/Pastepin.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=None -p:Version=0.1.0 -o artifacts/standalone-win-x64
 ```
 
 ## 可重复验证
@@ -51,7 +48,7 @@ dotnet run --project tests/Pastepin.Core.Checks -c Release
 
 检查包含 100%、150%、200% 缩放下的坐标往返、负坐标和跨屏边界，已知像素取色，长图拼接与固定页眉保留，以及重复帧、误匹配和撤销。
 
-以下项目需要在 Windows 11 实机验收。
+以下项目需要在 Windows 11 实机验收。先在未安装 .NET Desktop Runtime 的测试机上双击发行版并观察托盘图标。
 
 1. 在 100% 和 150% 缩放的两块屏幕上选取边缘和跨屏区域，确认 PNG 像素尺寸和边界。分别检查窗口截图、显示器截图、Esc、剪贴板和两种导出格式。
 2. 在本地网页上显示纯色 `#123456`。取色点击后检查剪贴板，再验证 RGB 和 HSL 切换。
@@ -59,14 +56,14 @@ dotnet run --project tests/Pastepin.Core.Checks -c Release
 4. 分别录制区域、窗口和显示器。在 1080p 显示器上开启系统声音与麦克风，播放带清晰声画标记的视频，同时说话。暂停数秒再继续，停止后检查 MP4 可播放、暂停时间被移除、两种声音存在且声画同步。
 5. 在任务管理器记录 Windows 版本、CPU、GPU、内存和屏幕分辨率。启动应用后静置 30 秒，记录 Pastepin 的内存工作集。用 1920×1080 显示器录制 30 秒，记录该进程稳定阶段的 CPU 占用和内存工作集，同时记录是否启用两个声音来源。
 
-本次构建环境为 Debian 13 x64、5 个虚拟 CPU、33 GiB 内存，使用 .NET SDK 10.0.404。Windows x64 ZIP 为 292,655 字节（约 286 KiB）。Windows 的实际采集行为、音画同步和进程资源占用待实机测量。
+本次构建环境为 Debian 13 x64、5 个虚拟 CPU、33 GiB 内存，使用 .NET SDK 10.0.404。Windows x64 独立版为 75,648,453 字节（约 72 MiB）。Windows 的实际采集行为、音画同步和进程资源占用待实机测量。
 
 ## 官网
 
-`website/` 包含中文官网及 Windows x64 便携包。使用静态服务器在本地检查官网。
+`website/` 包含中文官网，并链接 Windows x64 独立版。使用静态服务器在本地检查官网。
 
 ```text
 python3 -m http.server 3000 --directory website
 ```
 
-Vercel 使用仓库根目录下的 `vercel.json`，直接发布 `website/`。在 Vercel 导入本仓库时使用默认根目录。发布新版应用时，将新 ZIP 放到 `website/downloads/Pastepin-win-x64.zip`，并更新官网标注的文件大小。
+Vercel 使用仓库根目录下的 `vercel.json`，直接发布 `website/`。在 Vercel 导入本仓库时使用默认根目录。发布新版应用时，更新官网上两处下载链接和标注的文件大小。
