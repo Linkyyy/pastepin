@@ -2,7 +2,12 @@
 
 Pastepin 是 Windows 11 的本地截图和录屏工具。启动后从系统托盘或全局快捷键打开各工具。快捷键可以在托盘菜单中修改或清除。
 
-[下载 Windows x64 独立版](https://raw.githubusercontent.com/Linkyyy/pastepin/bd7de311dbad20bd89e145c42ee716b7ad83bd3a/Pastepin-win-x64.exe)，双击 `Pastepin-win-x64.exe` 即可启动。程序自带 .NET 运行时。发行版附带 [第三方许可和声明](https://raw.githubusercontent.com/Linkyyy/pastepin/bd7de311dbad20bd89e145c42ee716b7ad83bd3a/Pastepin-win-x64-notices.txt)。
+| 版本 | 大小 | 启动方式 |
+| --- | --- | --- |
+| [免安装版](https://raw.githubusercontent.com/Linkyyy/pastepin/bd7de311dbad20bd89e145c42ee716b7ad83bd3a/Pastepin-win-x64.exe) | 约 72 MiB | 自带 .NET 10 桌面运行时，双击 `Pastepin-win-x64.exe` |
+| [精简版](https://raw.githubusercontent.com/Linkyyy/pastepin/main/website/downloads/Pastepin-win-x64-lite.zip) | 约 296 KiB | 需要 [.NET 10 Desktop Runtime（x64）](https://dotnet.microsoft.com/zh-cn/download/dotnet/10.0)，解压全部文件后运行 `Pastepin.exe` |
+
+两种版本均适用于 Windows 11 x64，功能相同。[免安装版第三方许可和声明](https://raw.githubusercontent.com/Linkyyy/pastepin/bd7de311dbad20bd89e145c42ee716b7ad83bd3a/Pastepin-win-x64-notices.txt)
 
 | 功能 | 默认快捷键 | 操作 |
 | --- | --- | --- |
@@ -38,6 +43,12 @@ dotnet run --project src/Pastepin/Pastepin.csproj -c Release
 dotnet publish src/Pastepin/Pastepin.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=None -p:Version=0.1.0 -o artifacts/standalone-win-x64
 ```
 
+精简版使用系统中的桌面运行时，可通过以下命令生成发布目录。ZIP 内包括启动程序、依赖文件及许可声明。
+
+```text
+dotnet publish src/Pastepin/Pastepin.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=false -p:DebugType=None -p:Version=0.1.0 -o artifacts/lite-win-x64
+```
+
 ## 可重复验证
 
 以下检查可在 Linux 或 Windows 上运行。
@@ -56,14 +67,14 @@ dotnet run --project tests/Pastepin.Core.Checks -c Release
 4. 分别录制区域、窗口和显示器。在 1080p 显示器上开启系统声音与麦克风，播放带清晰声画标记的视频，同时说话。暂停数秒再继续，停止后检查 MP4 可播放、暂停时间被移除、两种声音存在且声画同步。
 5. 在任务管理器记录 Windows 版本、CPU、GPU、内存和屏幕分辨率。启动应用后静置 30 秒，记录 Pastepin 的内存工作集。用 1920×1080 显示器录制 30 秒，记录该进程稳定阶段的 CPU 占用和内存工作集，同时记录是否启用两个声音来源。
 
-本次构建环境为 Debian 13 x64、5 个虚拟 CPU、33 GiB 内存，使用 .NET SDK 10.0.404。Windows x64 独立版为 75,648,453 字节（约 72 MiB）。Windows 的实际采集行为、音画同步和进程资源占用待实机测量。
+本次构建环境为 Debian 13 x64、5 个虚拟 CPU、33 GiB 内存，使用 .NET SDK 10.0.404。Windows x64 免安装版为 75,648,453 字节，精简版为 303,560 字节。Windows 的实际采集行为、音画同步和进程资源占用待实机测量。
 
 ## 官网
 
-`website/` 包含中文官网，并链接 Windows x64 独立版。使用静态服务器在本地检查官网。
+`website/` 包含中文官网、精简版 ZIP 和免安装版下载链接。使用静态服务器在本地检查官网。
 
 ```text
 python3 -m http.server 3000 --directory website
 ```
 
-Vercel 使用仓库根目录下的 `vercel.json`，直接发布 `website/`。在 Vercel 导入本仓库时使用默认根目录。发布新版应用时，更新官网上两处下载链接和标注的文件大小。
+Vercel 使用仓库根目录下的 `vercel.json`，直接发布 `website/`。在 Vercel 导入本仓库时使用默认根目录。发布新版应用时，更新官网免安装版下载链接、`website/downloads/Pastepin-win-x64-lite.zip` 及标注的文件大小。
