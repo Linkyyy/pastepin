@@ -29,7 +29,7 @@
       <div class="hero-copy">
         <p class="platform"><span class="status-dot" aria-hidden="true"></span> 为 Windows 11 打造</p>
         <h1 id="intro-title">屏幕所见，<br><em>随手留下。</em></h1>
-        <p class="hero-lede">截图后就地圈画、标注。<br class="wide-break">取色、长截图和录屏也能用快捷键打开。</p>
+        <p class="hero-lede">框选一次，就地标注、长截图或录屏。<br>按住 Ctrl，查看指向的原始像素颜色。</p>
         <div class="hero-actions">
           <a class="button button-primary" href="#download">
             <span class="icon icon-download" aria-hidden="true"></span> 选择下载版本
@@ -43,10 +43,13 @@
         <div class="demo-window">
           <div class="demo-topbar">
             <div class="demo-title"><img src="/assets/pastepin.png" alt="" width="20" height="20"> Pastepin</div>
-            <div class="demo-window-label"><span class="demo-mode" id="demo-mode" aria-live="polite">截图编辑</span><span class="demo-label">界面示意</span></div>
+            <div class="demo-window-label"><span class="demo-mode" id="demo-mode" aria-live="polite">截图编辑</span><span class="demo-label">应用截图</span></div>
           </div>
-          <div class="demo-visual" aria-hidden="true">
-            <div class="sample-window">
+          <div class="demo-visual">
+            <div class="demo-layer preview-region">
+              <img class="editor-screenshot" src="/assets/editor-in-use.png" alt="Pastepin 截图编辑界面，选区内标有椭圆，选区下方的工具栏提供标注、长截图和录屏" fetchpriority="high">
+            </div>
+            <div class="sample-window" aria-hidden="true">
               <div class="sample-titlebar">
                 <div class="sample-caption"><span class="sample-file"></span> 团队手记</div>
                 <div class="sample-window-actions"><span>−</span><span>□</span><span>×</span></div>
@@ -56,32 +59,15 @@
                 <p class="sample-heading">春日市集布置清单</p>
                 <div class="sample-checklist">
                   <div><span class="sample-checkbox"></span><span class="sample-item">确认展位与电源</span><span class="sample-tag">已完成</span></div>
-                  <div><span class="sample-checkbox pending"></span><span class="sample-item"><span class="annotation-target">打印入口指引</span></span><span class="sample-tag pending">待处理</span></div>
+                  <div><span class="sample-checkbox pending"></span><span class="sample-item">打印入口指引</span><span class="sample-tag pending">待处理</span></div>
                   <div><span class="sample-checkbox pending"></span><span class="sample-item">核对志愿者名单</span><span class="sample-tag pending">待处理</span></div>
                 </div>
               </div>
             </div>
-            <div class="demo-layer preview-region">
-              <div class="select-area">
-                <span class="size-bubble">1120 × 584</span>
-                <i class="handle top-left"></i><i class="handle top-right"></i>
-                <i class="handle bottom-left"></i><i class="handle bottom-right"></i>
-              </div>
-              <div class="capture-toolbar">
-                <span class="capture-tool"><i class="icon icon-rectangle"></i></span>
-                <span class="capture-tool tool-active"><i class="icon icon-oval"></i></span>
-                <span class="capture-tool tool-arrow">↗</span>
-                <span class="capture-tool tool-text">T</span>
-                <span class="capture-tool"><i class="icon icon-mosaic"></i></span>
-                <span class="toolbar-divider"></span>
-                <span class="capture-tool tool-color"></span>
-                <span class="capture-tool tool-ok">✓</span>
-              </div>
-            </div>
-            <div class="demo-layer preview-color">
+            <div class="demo-layer preview-color" aria-hidden="true">
               <div class="sample-panel"><span class="sample-color"></span><div><strong>#2867E4</strong><span>HEX · 原始像素</span></div></div>
             </div>
-            <div class="demo-layer preview-scroll">
+            <div class="demo-layer preview-scroll" aria-hidden="true">
               <div class="page-stack">
                 <div class="page-roof"><span></span><span></span>春日市集布置清单</div>
                 <div class="page-slice"><span>确认展位与电源</span><span>打印入口指引</span></div>
@@ -89,7 +75,7 @@
                 <div class="page-slice"><span>核对志愿者名单</span><span>交接钥匙及物料</span></div>
               </div>
             </div>
-            <div class="demo-layer preview-record">
+            <div class="demo-layer preview-record" aria-hidden="true">
               <div class="record-outline"></div>
               <div class="record-toolbar"><span class="record-dot"></span><strong>00:12</strong><span class="toolbar-divider"></span><span>MP4 · 30 FPS</span></div>
             </div>
@@ -136,7 +122,7 @@
     <section class="downloads" id="download" aria-labelledby="download-title">
       <div class="section-title">
         <h2 id="download-title">下载 Pastepin</h2>
-        <p>两种版本均适用于 Windows 11 x64，功能相同，无需安装 .NET。</p>
+        <p>v0.2.1 · 适用于 Windows 11 x64，无需安装 .NET。</p>
       </div>
 
       <div class="edition-grid">
@@ -149,8 +135,8 @@
             </div>
             <p class="edition-size" data-download-size="portable">约 1.2 MiB</p>
           </div>
-          <p class="edition-description">下载后双击 <code>Pastepin-win-x64.exe</code> 即可启动。</p>
-          <a class="button button-primary" href="/downloads/Pastepin-win-x64.exe" download>
+          <p class="edition-description">下载后双击 <code>Pastepin-0.2.1-win-x64.exe</code> 即可启动。</p>
+          <a class="button button-primary" href="/downloads/Pastepin-0.2.1-win-x64.exe" download>
             <span class="icon icon-download" aria-hidden="true"></span> 下载免安装版
           </a>
         </article>
@@ -162,16 +148,19 @@
               <h3>精简版</h3>
               <p class="edition-format">ZIP 压缩包</p>
             </div>
-            <p class="edition-size" data-download-size="lite">约 508 KiB</p>
+            <p class="edition-size" data-download-size="lite">约 515 KiB</p>
           </div>
-          <p class="edition-description">压缩后的下载文件。解压后双击其中的 <code>Pastepin-win-x64.exe</code>。</p>
-          <a class="button button-secondary" href="/downloads/Pastepin-win-x64-lite.zip" download>
+          <p class="edition-description">包含同一个应用。解压后双击其中的 <code>Pastepin-0.2.1-win-x64.exe</code> 即可启动。</p>
+          <a class="button button-secondary" href="/downloads/Pastepin-0.2.1-win-x64-lite.zip" download>
             <span class="icon icon-download" aria-hidden="true"></span> 下载精简版
           </a>
         </article>
       </div>
 
-      <p class="launch-note" id="setup">启动后在系统托盘打开 Pastepin，或按 <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>F1</kbd> 截取区域。</p>
+      <div class="launch-note" id="setup">
+        <p>启动后按 <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>F1</kbd> 并拖选。先点标注工具再在选区内绘制，或直接使用同一选区开始长截图、录屏。</p>
+        <p>按住 <kbd>Ctrl</kbd> 查看原始像素颜色。按 <kbd>Ctrl</kbd> + <kbd>C</kbd> 复制截图，或按 <kbd>Ctrl</kbd> + <kbd>S</kbd> 保存。下方空间不足时，工具栏会移到上方或贴近选区边缘。</p>
+      </div>
     </section>
 
   </main>

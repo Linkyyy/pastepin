@@ -4,5 +4,17 @@
   "installCommand": "",
   "buildCommand": "",
   "outputDirectory": "website",
-  "cleanUrls": true
+  "cleanUrls": true,
+  "redirects": [
+    {
+      "source": "/downloads/Pastepin-win-x64.exe",
+      "destination": "/downloads/Pastepin-0.2.1-win-x64.exe",
+      "permanent": false
+    },
+    {
+      "source": "/downloads/Pastepin-win-x64-lite.zip",
+      "destination": "/downloads/Pastepin-0.2.1-win-x64-lite.zip",
+      "permanent": false
+    }
+  ]
 }

@@ -29,7 +29,7 @@ $(BUILD_DIR)/Pastepin.exe: $(OBJECTS) $(BUILD_DIR)/resources.o
 check: $(BUILD_DIR)/native_checks
 	"$<"
 
-$(BUILD_DIR)/native_checks: tests/native_checks.cpp native/scroll_stitch.hpp native/geometry.hpp | $(BUILD_DIR)
+$(BUILD_DIR)/native_checks: tests/native_checks.cpp native/scroll_stitch.hpp native/geometry.hpp native/editor_layout.hpp | $(BUILD_DIR)
 	$(HOST_CXX) -std=c++20 -O2 -Wall -Wextra -Werror "$<" -o "$@"
 
 -include $(OBJECTS:.o=.d)

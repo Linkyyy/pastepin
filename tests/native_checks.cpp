@@ -1,7 +1,9 @@
+#include "../native/editor_layout.hpp"
 #include "../native/geometry.hpp"
 #include "../native/scroll_stitch.hpp"
 
 #include <algorithm>
+#include <array>
 #include <iostream>
 #include <stdexcept>
 
@@ -46,6 +48,40 @@ void physical_screen_geometry()
     require(pastepin::intersect(left, selection) == Rect{-125, 50, 125, 200}, "negative-origin screen clipping");
     require(pastepin::intersect(right, selection) == Rect{0, 50, 375, 200}, "positive-origin screen clipping");
     require(selection.contains({374, 249}) && !selection.contains({375, 250}), "half-open pixel edges");
+}
+
+void toolbar_placement()
+{
+    using pastepin::EditorDisplay;
+    using pastepin::Rect;
+    constexpr auto& sizes = pastepin::editor_tool_widths;
+    const std::array one{EditorDisplay{{0, 0, 1180, 800}, 96}};
+
+    Rect area{160, 160, 600, 350};
+    auto toolbar = pastepin::place_editor_toolbar(area, one, sizes);
+    require(toolbar.bounds.y > area.bottom(), "normal placement is below the selected pixels");
+    require(toolbar.buttons.size() == sizes.size(), "all controls present below");
+
+    area.y = 440;
+    toolbar = pastepin::place_editor_toolbar(area, one, sizes);
+    require(toolbar.bounds.bottom() < area.y, "single display with no room below falls back above");
+
+    const std::array stacked{EditorDisplay{{-400, 0, 1000, 600}, 144},
+                             EditorDisplay{{-100, 600, 900, 500}, 96}};
+    area = {-50, 370, 480, 230};
+    toolbar = pastepin::place_editor_toolbar(area, stacked, sizes);
+    require(toolbar.bounds.y > area.bottom() &&
+            pastepin::intersect(stacked[1].bounds, toolbar.bounds) == toolbar.bounds,
+            "adjacent lower display can host the bar before falling back above");
+
+    const std::array narrow{EditorDisplay{{-380, 0, 380, 800}, 240}};
+    toolbar = pastepin::place_editor_toolbar(narrow[0].bounds, narrow, sizes);
+    require(toolbar.buttons.size() == sizes.size() &&
+            pastepin::intersect(narrow[0].bounds, toolbar.bounds) == toolbar.bounds,
+            "full selection at high DPI keeps all buttons inside the display");
+    for (Rect button : toolbar.buttons)
+        require(pastepin::intersect(toolbar.bounds, button) == button,
+                "wrapped toolbar contains every button");
 }
 
 void fixed_header_and_undo()
@@ -96,6 +132,8 @@ int main()
     try {
         physical_screen_geometry();
         std::cout << "PASS  Physical selection across monitors\n";
+        toolbar_placement();
+        std::cout << "PASS  Toolbar docking and high-DPI wrapping\n";
         fixed_header_and_undo();
         std::cout << "PASS  Fixed header stitching and undo\n";
         no_change_and_failed_match();

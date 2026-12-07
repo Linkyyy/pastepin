@@ -6,8 +6,8 @@ IDI_PASTEPIN ICON "Pastepin.ico"
 1 RT_MANIFEST "app.manifest"
 
 VS_VERSION_INFO VERSIONINFO
- FILEVERSION 0,2,0,0
- PRODUCTVERSION 0,2,0,0
+ FILEVERSION PASTEPIN_VERSION_NUMBER
+ PRODUCTVERSION PASTEPIN_VERSION_NUMBER
  FILEOS VOS_NT_WINDOWS32
  FILETYPE VFT_APP
 BEGIN
@@ -16,10 +16,10 @@ BEGIN
     BLOCK "040904B0"
     BEGIN
       VALUE "FileDescription", "Pastepin\0"
-      VALUE "FileVersion", "0.2.0\0"
+      VALUE "FileVersion", PASTEPIN_VERSION_TEXT
       VALUE "OriginalFilename", "Pastepin.exe\0"
       VALUE "ProductName", "Pastepin\0"
-      VALUE "ProductVersion", "0.2.0\0"
+      VALUE "ProductVersion", PASTEPIN_VERSION_TEXT
     END
   END
   BLOCK "VarFileInfo"

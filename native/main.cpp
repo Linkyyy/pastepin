@@ -51,7 +51,7 @@ struct Tray {
         data.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP | NIF_SHOWTIP;
         data.uCallbackMessage = tray_event;
         data.hIcon = icon;
-        lstrcpynW(data.szTip, L"Pastepin", static_cast<int>(std::size(data.szTip)));
+        lstrcpynW(data.szTip, L"Pastepin " PASTEPIN_VERSION_WIDE, static_cast<int>(std::size(data.szTip)));
         if (!Shell_NotifyIconW(NIM_ADD, &data)) return false;
         data.uVersion = NOTIFYICON_VERSION_4;
         Shell_NotifyIconW(NIM_SETVERSION, &data);
@@ -91,6 +91,20 @@ struct Tray {
         if (chosen) PostMessageW(window, tray_command, chosen, 0);
     }
 
+    void edit(Image image, Rect bounds, bool existing_selection) const {
+        auto result = edit_selection(instance, std::move(image), bounds, existing_selection);
+        if (!result) return;
+        DwmFlush();
+        switch (result->action) {
+        case SelectionAction::Scroll:
+            scroll_capture(instance, result->area);
+            break;
+        case SelectionAction::Record:
+            record_region(instance, result->area);
+            break;
+        }
+    }
+
     void invoke(UINT command) {
         if (exiting) return;
         if (command == quit_command) {
@@ -108,7 +122,7 @@ struct Tray {
             switch (command) {
             case 1: {
                 auto bounds = desktop_bounds();
-                edit_selection(instance, capture_rect(bounds), bounds, false);
+                edit(capture_rect(bounds), bounds, false);
                 break;
             }
             case 2:
@@ -119,12 +133,12 @@ struct Tray {
                         area = intersect(area, desktop_bounds());
                     area.width = image.width;
                     area.height = image.height;
-                    edit_selection(instance, std::move(image), area, true);
+                    edit(std::move(image), area, true);
                 }
                 break;
             case 3: {
                 auto area = display_at_cursor();
-                edit_selection(instance, capture_rect(area), area, true);
+                edit(capture_rect(area), area, true);
                 break;
             }
             case 4:
@@ -230,7 +244,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     if (!mutex) return 1;
     if (GetLastError() == ERROR_ALREADY_EXISTS) {
         CloseHandle(mutex);
-        MessageBoxW(nullptr, L"Pastepin 已在系统托盘运行。", L"Pastepin", MB_OK | MB_ICONINFORMATION);
+        MessageBoxW(nullptr, L"已有 Pastepin 在运行。若要切换版本，请先在系统托盘退出当前实例，再双击本文件。",
+                    L"Pastepin " PASTEPIN_VERSION_WIDE, MB_OK | MB_ICONINFORMATION);
         return 0;
     }
 

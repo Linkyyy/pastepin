@@ -24,6 +24,12 @@ struct Image {
 };
 
 enum class CaptureTarget { Region, Window, Display };
+enum class SelectionAction { Scroll, Record };
+
+struct SelectedAction {
+    SelectionAction action;
+    Rect area; // Absolute physical screen pixels.
+};
 
 Rect desktop_bounds();
 Rect display_at_cursor();
@@ -36,9 +42,11 @@ bool save_image(HWND owner, const Image& image, bool png_only = false);
 void pick_color(HINSTANCE instance);
 std::optional<Rect> select_region(HINSTANCE instance);
 HWND select_window(HINSTANCE instance);
-void edit_selection(HINSTANCE instance, Image image, Rect source_bounds, bool existing_selection);
+std::optional<SelectedAction> edit_selection(HINSTANCE instance, Image image,
+                                              Rect source_bounds, bool existing_selection);
 void scroll_capture(HINSTANCE instance, Rect box);
 void record(HINSTANCE instance, CaptureTarget target);
+void record_region(HINSTANCE instance, Rect area);
 void stop_recording();
 
 } // namespace pastepin

@@ -585,9 +585,7 @@ struct SelectionScope {
     ~SelectionScope() { selecting = false; }
 };
 
-} // namespace
-
-void record(HINSTANCE instance, CaptureTarget type) {
+void start_recording(HINSTANCE instance, CaptureTarget type, std::optional<Rect> selected_region) {
     if (selecting) {
         return;
     }
@@ -600,7 +598,7 @@ void record(HINSTANCE instance, CaptureTarget type) {
         active->shutdown();
         active.reset();
     }
-    Rect bounds = type == CaptureTarget::Display ? display_at_cursor() : Rect{};
+    Rect bounds = selected_region ? *selected_region : (type == CaptureTarget::Display ? display_at_cursor() : Rect{});
     Options options{type};
     if (!ask_options(instance, options)) {
         return;
@@ -612,7 +610,7 @@ void record(HINSTANCE instance, CaptureTarget type) {
     bool replace = GetFileAttributesW(output.c_str()) != INVALID_FILE_ATTRIBUTES;
 
     HWND target = nullptr;
-    if (type == CaptureTarget::Region) {
+    if (type == CaptureTarget::Region && !selected_region) {
         auto region = select_region(instance);
         if (!region) {
             return;
@@ -631,6 +629,16 @@ void record(HINSTANCE instance, CaptureTarget type) {
     }
     active = std::make_unique<Recording>(instance, options, bounds, target, std::move(output), replace);
     active->show();
+}
+
+} // namespace
+
+void record(HINSTANCE instance, CaptureTarget type) {
+    start_recording(instance, type, std::nullopt);
+}
+
+void record_region(HINSTANCE instance, Rect area) {
+    start_recording(instance, CaptureTarget::Region, area);
 }
 
 void stop_recording() {

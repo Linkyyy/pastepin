@@ -4,8 +4,8 @@ Pastepin 是 Windows 11 x64 的本地截图和录屏工具。程序使用 C++20 
 
 | 版本 | 启动方式 |
 | --- | --- |
-| [免安装版 EXE](https://pastepin.vercel.app/downloads/Pastepin-win-x64.exe) | 下载后双击 `Pastepin-win-x64.exe` |
-| [精简版 ZIP](https://pastepin.vercel.app/downloads/Pastepin-win-x64-lite.zip) | 解压后运行其中的 `Pastepin-win-x64.exe` |
+| [免安装版 EXE](https://pastepin.vercel.app/downloads/Pastepin-0.2.1-win-x64.exe) | 下载后双击 `Pastepin-0.2.1-win-x64.exe` |
+| [精简版 ZIP](https://pastepin.vercel.app/downloads/Pastepin-0.2.1-win-x64-lite.zip) | 解压后运行其中的 `Pastepin-0.2.1-win-x64.exe` |
 
 ZIP 收录同一个可执行文件，通过压缩减少下载量。两种下载均适用于 Windows 11 x64。[第三方许可和声明](ThirdPartyNotices.txt)
 
@@ -13,7 +13,7 @@ ZIP 收录同一个可执行文件，通过压缩减少下载量。两种下载�
 
 | 功能 | 默认快捷键 | 操作 |
 | --- | --- | --- |
-| 区域截图 | Ctrl+Shift+F1 | 拖动选区，松手后在浮动工具栏上编辑 |
+| 区域截图 | Ctrl+Shift+F1 | 拖动选区，松手后从工具栏选择标注、长截图或录屏 |
 | 窗口截图 | Ctrl+Shift+F2 | 指向窗口后点击，直接在选区中编辑 |
 | 显示器截图 | Ctrl+Shift+F3 | 截取鼠标所在的显示器后编辑 |
 | 屏幕取色 | Ctrl+Shift+F4 | Tab 或滚轮切换 HEX、RGB、HSL，点击复制 |
@@ -22,7 +22,9 @@ ZIP 收录同一个可执行文件，通过压缩减少下载量。两种下载�
 | 窗口录制 | Ctrl+Shift+F7 | 选择声音来源、输出路径和窗口 |
 | 显示器录制 | Ctrl+Shift+F8 | 录制启动时鼠标所在的显示器 |
 
-框选后，工具栏会显示在选区下方。下方空间不足时会移到上方。直接在选区内画矩形、椭圆、箭头或自由线，添加文字或马赛克，也可以更换标注颜色。拽动选区把手来裁剪。可以撤销、复制到剪贴板、保存 PNG 或 JPEG，按 Esc 退出。PNG 按选区的原始屏幕像素输出。
+按 `Ctrl+Shift+F1` 后拖动选区。松手后，工具栏优先贴在选区下方，屏幕边缘空间不足时会自动换位置。先点工具，再在选区内绘制矩形、椭圆、箭头或自由线，也可加文字、打马赛克或更换标注颜色。拖动选区把手可裁剪。按 `Ctrl+C` 复制、`Ctrl+S` 保存、`Ctrl+Z` 撤销、Esc 退出。PNG 按选区的原始屏幕像素输出。
+
+点工具栏的「长截图」或「录屏」，两者都会沿用当前选区。截图浮层打开时，按住 Ctrl 移动鼠标即可查看光标所指原始像素的颜色，松开后隐藏。若托盘中已有 Pastepin 在运行，切换版本前先退出当前实例。
 
 长截图支持暂停、继续、撤销、预览和 PNG 导出。匹配不可靠时，回滚到上次拼接成功的位置，再恢复并小幅向下滚动。长图上限为 30,000 行或 96 MiB 的未压缩像素。
 
@@ -37,7 +39,7 @@ make -j
 make check
 ```
 
-构建结果为 `artifacts/native-win-x64/Pastepin.exe`。发布时将其命名为 `Pastepin-win-x64.exe`，再用 ZIP 打包同一个 EXE 和许可声明。
+构建结果为 `artifacts/native-win-x64/Pastepin.exe`。发布版以版本号命名，本版为 `Pastepin-0.2.1-win-x64.exe`。ZIP 打包同一个 EXE 和许可声明。
 
 `make check` 在 Linux 上检查跨屏选区坐标和长截图拼接，覆盖负坐标、固定页眉、重复帧、不可靠匹配、重试和撤销。Windows 11 实机验收包括混合 DPI 选区尺寸、浮动工具栏、文字输入、PNG/JPEG、剪贴板、取色，以及录屏回放与音画同步。
 
