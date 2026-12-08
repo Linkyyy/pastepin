@@ -4,8 +4,8 @@ Pastepin 是 Windows 11 x64 的本地截图和录屏工具。程序使用 C++20 
 
 | 版本 | 启动方式 |
 | --- | --- |
-| [免安装版 EXE](https://pastepin.vercel.app/downloads/Pastepin-0.3.1-win-x64.exe) | 下载后双击 `Pastepin-0.3.1-win-x64.exe` |
-| [精简版 ZIP](https://pastepin.vercel.app/downloads/Pastepin-0.3.1-win-x64-lite.zip) | 解压后运行其中的 `Pastepin-0.3.1-win-x64.exe` |
+| [免安装版 EXE](https://pastepin.vercel.app/downloads/Pastepin-0.3.2-win-x64.exe) | 下载后双击 `Pastepin-0.3.2-win-x64.exe` |
+| [精简版 ZIP](https://pastepin.vercel.app/downloads/Pastepin-0.3.2-win-x64-lite.zip) | 解压后运行其中的 `Pastepin-0.3.2-win-x64.exe` |
 
 ZIP 收录同一个可执行文件，通过压缩减少下载量。两种下载均适用于 Windows 11 x64。[第三方许可和声明](ThirdPartyNotices.txt)
 
@@ -24,7 +24,9 @@ ZIP 收录同一个可执行文件，通过压缩减少下载量。两种下载�
 
 按 `Ctrl+Shift+F1` 拖动选区。图标工具栏优先贴在选区下方，边缘空间不足时会自动移位。鼠标停留在图标上可查看名称。点标注工具后，下方选项栏提供线宽、字号、颜色或马赛克模式。马赛克支持框选区域和沿鼠标轨迹涂抹。
 
-点选择图标，再点已有标注，可拖动、缩放、改颜色或调整大小。双击文字可修改内容。点图钉可把带标注的截图固定成置顶贴图，贴图带渐变边框，拖动图片可移动，双击图片关闭。按 `Ctrl+C` 复制、`Ctrl+S` 保存、`Ctrl+Z` 撤销、Esc 退出。PNG 按选区的原始屏幕像素输出。
+画完标注后会自动选中。可以直接拖动标注、拖角缩放，或在下方改颜色和大小。单击其他标注可切换选中项。双击文字、按 F2 或点「编辑文字」可修改内容，Enter 确认。按住 Shift 可在已有标注上开始画新的标注。
+
+点图钉可把带标注的截图固定成置顶贴图，贴图带渐变边框，拖动图片可移动，双击图片关闭。按 `Ctrl+C` 复制、`Ctrl+S` 保存、`Ctrl+Z` 撤销、Esc 退出。PNG 按选区的原始屏幕像素输出。
 
 点长截图或录屏图标即可沿用当前选区，在同一画面中操作。选区外保留定格画面，采集时选区内显示实时内容。截图时，按住 Ctrl 可查看鼠标所指原始像素的色值。若托盘中已有 Pastepin 在运行，切换版本前先退出当前实例。
 
@@ -43,7 +45,7 @@ make -j
 make check
 ```
 
-构建结果为 `artifacts/native-win-x64/Pastepin.exe`。发布版以版本号命名，本版为 `Pastepin-0.3.1-win-x64.exe`。ZIP 打包同一个 EXE 和许可声明。
+构建结果为 `artifacts/native-win-x64/Pastepin.exe`。发布版以版本号命名，本版为 `Pastepin-0.3.2-win-x64.exe`。ZIP 打包同一个 EXE 和许可声明。
 
 `make check` 在 Linux 上检查跨屏选区、工具栏停靠、长图一览图和拼接，覆盖负坐标、固定页眉、重复帧、不可靠匹配、重试和撤销。Windows 11 实机验收包括混合 DPI 选区尺寸、浮动工具栏、文字输入、PNG/JPEG、剪贴板、取色，以及录屏回放与音画同步。
 

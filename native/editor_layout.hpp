@@ -12,7 +12,7 @@
 
 namespace pastepin {
 
-inline constexpr std::array editor_tool_widths{30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30};
+inline constexpr std::array editor_tool_widths{38, 36, 34, 34, 34, 34, 34, 38, 34, 34, 34, 42, 34, 34};
 
 struct EditorDisplay {
     Rect bounds;
@@ -61,12 +61,12 @@ inline std::optional<Candidate> pack(EditorDisplay display, std::span<const int>
     if (monitor.empty() || widths.empty()) return std::nullopt;
 
     for (float scale = editor_scale(display.dpi); scale >= 0.25f; scale *= 0.85f) {
-        const int margin = editor_pixels(8, scale);
-        const int padding = std::max(1, editor_pixels(4, scale));
-        const int row_height = std::max(1, editor_pixels(28, scale));
+        const int margin = editor_pixels(10, scale);
+        const int padding = std::max(1, editor_pixels(5, scale));
         const int available = monitor.width - 2 * (margin + padding);
-        const auto make_bar = [&](std::span<const int> sizes, std::vector<Rect>& buttons) {
+        const auto make_bar = [&](std::span<const int> sizes, std::vector<Rect>& buttons, int height) {
             if (sizes.empty()) return Rect{};
+            const int row_height = std::max(1, editor_pixels(height, scale));
             int row_width = 0;
             int max_width = 0;
             int y = padding;
@@ -85,8 +85,8 @@ inline std::optional<Candidate> pack(EditorDisplay display, std::span<const int>
         };
         EditorToolbar layout;
         layout.scale = scale;
-        layout.main = make_bar(widths, layout.buttons);
-        layout.options = make_bar(option_widths, layout.option_buttons);
+        layout.main = make_bar(widths, layout.buttons, 32);
+        layout.options = make_bar(option_widths, layout.option_buttons, 28);
         if (layout.main.empty() || (!option_widths.empty() && layout.options.empty())) continue;
         const int width = std::max(layout.main.width, layout.options.width);
         const auto align_bar = [width](Rect& bar, std::vector<Rect>& buttons, int y) {
@@ -99,7 +99,7 @@ inline std::optional<Candidate> pack(EditorDisplay display, std::span<const int>
             }
         };
         align_bar(layout.main, layout.buttons, 0);
-        align_bar(layout.options, layout.option_buttons, layout.main.height + editor_pixels(4, scale));
+        align_bar(layout.options, layout.option_buttons, layout.main.height + editor_pixels(6, scale));
         layout.bounds = {0, 0, width, std::max(layout.main.height, layout.options.bottom())};
         if (layout.bounds.height + 2 * margin <= monitor.height)
             return Candidate{std::move(layout), monitor, margin};

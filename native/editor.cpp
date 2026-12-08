@@ -32,18 +32,21 @@ using Clock = std::chrono::steady_clock;
 constexpr wchar_t editor_class[] = L"Pastepin.ScreenshotEditor";
 constexpr UINT_PTR sample_timer = 1;
 constexpr UINT_PTR capture_timer = 2;
-const Gdiplus::Color accent(255, 47, 117, 247);
+const Gdiplus::Color accent(255, 62, 99, 235);
 const Gdiplus::Color mark_color(255, 240, 62, 85);
+const Gdiplus::Color tool_ink(255, 36, 52, 78);
+const Gdiplus::Color muted_ink(255, 152, 166, 188);
 
 enum class Tool { Selection, Rectangle, Ellipse, Arrow, Pen, Text, Mosaic, Undo, Scroll, Record, Pin, Copy, Save, Cancel };
 enum class Icon {
-    None, Selection, Rectangle, Ellipse, Arrow, Pen, Text, Mosaic, Undo, Scroll, Record, Pin,
+    None, Selection, Cursor, Rectangle, Ellipse, Arrow, Pen, Text, Mosaic, Undo, Scroll, Record, Pin,
     Copy, Save, Cancel, Palette, Trash, Play, Pause, Stop, Eye, Back, Speaker, Microphone, Folder, Width
 };
 enum class Drag { None, Select, Move, Resize, Mark, MoveMark, ResizeMark };
 enum class Mode { Edit, Scroll, Record };
 enum class RecordStage { Setup, Countdown, Running, Saving, Saved };
 enum class MosaicMode { Area, Brush };
+enum class MarkHit { None, Inside, Ink };
 enum class Choice {
     Info, Stroke, Font, Color, CustomColor, MosaicArea, MosaicBrush, MosaicSize, EditText, Remove,
     ScrollPause, ScrollUndo, ScrollPreview, ScrollSave, Back,
@@ -52,13 +55,13 @@ enum class Choice {
 enum Edge { Left = 1, Top = 2, Right = 4, Bottom = 8 };
 
 constexpr std::array tools{
-    L"选择标注或调整截图选区", L"矩形", L"椭圆", L"箭头", L"画笔", L"文字",
+    L"选择和移动标注", L"矩形", L"椭圆", L"箭头", L"画笔", L"文字",
     L"马赛克", L"撤销（Ctrl+Z）", L"用当前选区开始滚动长截图", L"录制当前选区",
     L"钉在桌面", L"复制（Ctrl+C）", L"保存（Ctrl+S）", L"取消（Esc）"
 };
 static_assert(editor_tool_widths.size() == tools.size());
 constexpr std::array tool_icons{
-    Icon::Selection, Icon::Rectangle, Icon::Ellipse, Icon::Arrow, Icon::Pen, Icon::Text, Icon::Mosaic,
+    Icon::Cursor, Icon::Rectangle, Icon::Ellipse, Icon::Arrow, Icon::Pen, Icon::Text, Icon::Mosaic,
     Icon::Undo, Icon::Scroll, Icon::Record, Icon::Pin, Icon::Copy, Icon::Save, Icon::Cancel
 };
 static_assert(tool_icons.size() == tools.size());
@@ -140,7 +143,8 @@ void fill(Gdiplus::Graphics& graphics, Rect rect, const Gdiplus::Brush& brush) {
         graphics.FillRectangle(&brush, gdip_rect(rect));
 }
 
-void rounded_rect(Gdiplus::Graphics& graphics, Rect rect, float radius, const Gdiplus::Brush& brush) {
+void rounded_rect(Gdiplus::Graphics& graphics, Rect rect, float radius, const Gdiplus::Brush& brush,
+                  const Gdiplus::Pen* edge = nullptr) {
     if (rect.empty()) return;
     const auto x = static_cast<float>(rect.x);
     const auto y = static_cast<float>(rect.y);
@@ -154,9 +158,25 @@ void rounded_rect(Gdiplus::Graphics& graphics, Rect rect, float radius, const Gd
     path.AddArc(x, bottom - diameter, diameter, diameter, 90.0f, 90.0f);
     path.CloseFigure();
     graphics.FillPath(&brush, &path);
+    if (edge) graphics.DrawPath(edge, &path);
 }
 
-void draw_ui_text(Gdiplus::Graphics& graphics, Rect area, std::wstring_view text, int font_height, COLORREF color) {
+void draw_panel(Gdiplus::Graphics& graphics, Rect bounds, float scale, float radius) {
+    if (bounds.empty()) return;
+    const int shadow_depth = std::max(1, editor_pixels(2, scale));
+    Gdiplus::SolidBrush shadow(Gdiplus::Color(20, 17, 29, 58));
+    rounded_rect(graphics, {bounds.x - shadow_depth, bounds.y + shadow_depth, bounds.width + 2 * shadow_depth,
+                            bounds.height + shadow_depth}, (radius + 2) * scale, shadow);
+    Gdiplus::SolidBrush contact(Gdiplus::Color(27, 17, 29, 58));
+    rounded_rect(graphics, {bounds.x, bounds.y + shadow_depth, bounds.width, bounds.height}, radius * scale, contact);
+    Gdiplus::LinearGradientBrush paper(gdip_rect(bounds), Gdiplus::Color(255, 255, 255, 255),
+        Gdiplus::Color(255, 244, 247, 253), Gdiplus::LinearGradientModeVertical);
+    Gdiplus::Pen edge(Gdiplus::Color(255, 219, 228, 242), .8f * scale);
+    rounded_rect(graphics, bounds, radius * scale, paper, &edge);
+}
+
+void draw_ui_text(Gdiplus::Graphics& graphics, Rect area, std::wstring_view text, int font_height, COLORREF color,
+                  int weight = FW_NORMAL) {
     HDC dc = graphics.GetHDC();
     if (!dc) return;
     const int saved = SaveDC(dc);
@@ -165,6 +185,7 @@ void draw_ui_text(Gdiplus::Graphics& graphics, Rect area, std::wstring_view text
     HFONT scaled = nullptr;
     if (GetObjectW(stock, sizeof(font), &font) == sizeof(font)) {
         font.lfHeight = -std::max(1, font_height);
+        font.lfWeight = weight;
         scaled = CreateFontIndirectW(&font);
     }
     auto previous = SelectObject(dc, scaled ? scaled : stock);
@@ -208,6 +229,14 @@ void draw_icon(Gdiplus::Graphics& graphics, Icon icon, Rect slot, float scale, G
         line(15, 11, 15, 15); line(15, 15, 11, 15);
         line(7, 15, 3, 15); line(3, 15, 3, 11);
         break;
+    case Icon::Cursor: {
+        const Gdiplus::PointF points[]{
+            {x(4), y(2.4f)}, {x(14.4f), y(11.6f)}, {x(9.8f), y(12.1f)},
+            {x(7.1f), y(15.7f)}, {x(4), y(2.4f)}
+        };
+        graphics.DrawLines(&pen, points, static_cast<int>(std::size(points)));
+        break;
+    }
     case Icon::Rectangle:
         box(3, 4, 12, 10);
         break;
@@ -419,29 +448,39 @@ float distance_to_segment(Point point, Gdiplus::PointF first, Gdiplus::PointF la
     return std::hypot(point.x - first.X - along * dx, point.y - first.Y - along * dy);
 }
 
-bool hits_mark(const Mark& mark, Point point, int tolerance) {
+MarkHit hit_mark(const Mark& mark, Point point, int tolerance) {
     auto bounds = mark_bounds(mark);
     auto margin = static_cast<int>(std::ceil(mark.stroke / 2)) + tolerance;
-    if (!outset(bounds, margin).contains(point)) return false;
+    if (!outset(bounds, margin).contains(point)) return MarkHit::None;
     if (!mark.path.empty()) {
         auto previous = mark.path.front();
         for (auto next : mark.path) {
-            if (distance_to_segment(point, previous, next) <= margin) return true;
+            if (distance_to_segment(point, previous, next) <= margin) return MarkHit::Ink;
             previous = next;
         }
-        return false;
+        return MarkHit::None;
     }
     if (mark.tool == Tool::Arrow) {
         return distance_to_segment(point,
             {static_cast<float>(mark.first.x), static_cast<float>(mark.first.y)},
-            {static_cast<float>(mark.last.x), static_cast<float>(mark.last.y)}) <= margin;
+            {static_cast<float>(mark.last.x), static_cast<float>(mark.last.y)}) <= margin ? MarkHit::Ink : MarkHit::None;
     }
     if (mark.tool == Tool::Ellipse) {
-        const auto dx = (point.x - bounds.x - bounds.width * .5f) / (bounds.width * .5f + margin);
-        const auto dy = (point.y - bounds.y - bounds.height * .5f) / (bounds.height * .5f + margin);
-        return dx * dx + dy * dy <= 1.0f;
+        const float half_width = bounds.width * .5f;
+        const float half_height = bounds.height * .5f;
+        const auto x = point.x - bounds.x - half_width;
+        const auto y = point.y - bounds.y - half_height;
+        const auto within_ellipse = [=](float radius_x, float radius_y) {
+            return std::hypot(x / radius_x, y / radius_y) <= 1.0f;
+        };
+        if (!within_ellipse(half_width + margin, half_height + margin)) return MarkHit::None;
+        if (half_width > margin && half_height > margin && within_ellipse(half_width - margin, half_height - margin))
+            return MarkHit::Inside;
+        return MarkHit::Ink;
     }
-    return true;
+    if (mark.tool == Tool::Rectangle && bounds.width > 2 * margin && bounds.height > 2 * margin &&
+        outset(bounds, -margin).contains(point)) return MarkHit::Inside;
+    return MarkHit::Ink;
 }
 
 void paint_path(Gdiplus::Graphics& graphics, const Mark& mark, Gdiplus::Color ink) {
@@ -715,6 +754,14 @@ private:
             return 0;
         case WM_ERASEBKGND:
             return 1;
+        case WM_CTLCOLOREDIT:
+            if (reinterpret_cast<HWND>(lparam) == text_) {
+                const auto dc = reinterpret_cast<HDC>(wparam);
+                SetTextColor(dc, GetSysColor(COLOR_WINDOWTEXT));
+                SetBkColor(dc, GetSysColor(COLOR_WINDOW));
+                return reinterpret_cast<LRESULT>(GetSysColorBrush(COLOR_WINDOW));
+            }
+            break;
         case WM_LBUTTONDOWN:
             mouse_down(cursor);
             return 0;
@@ -806,7 +853,7 @@ private:
             GdiFlush();
             {
                 Gdiplus::Graphics graphics(target);
-                Gdiplus::SolidBrush shade(Gdiplus::Color(151, 12, 17, 25));
+                Gdiplus::SolidBrush shade(Gdiplus::Color(126, 17, 27, 49));
                 Rect visible = intersect(selected_, canvas_);
                 if (visible.empty()) {
                     fill(graphics, canvas_, shade);
@@ -820,16 +867,18 @@ private:
                     graphics.SetClip(gdip_rect(selected_));
                     graphics.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
                     if (mode_ == Mode::Edit) {
-                        for (auto& mark : marks_) draw_mark(graphics, mark);
+                        for (std::size_t index = 0; index < marks_.size(); ++index)
+                            if (editing_text_ != index) draw_mark(graphics, marks_[index]);
                         if (draft_) draw_mark(graphics, *draft_);
-                        if (active_mark_) draw_focused_mark(graphics);
                     } else if (!preview_.empty()) {
                         draw_scroll_preview(graphics);
                     }
                     graphics.Restore(state);
                     draw_selection(graphics);
+                    if (mode_ == Mode::Edit && active_mark_ && !text_) draw_focused_mark(graphics);
                     draw_toolbar(graphics);
                     draw_scroll_overview(graphics);
+                    if (text_) draw_panel(graphics, text_box_, scale_, 9);
                 }
                 if (sample_) draw_sample(graphics, *sample_);
                 graphics.Flush(Gdiplus::FlushIntentionSync);
@@ -864,15 +913,17 @@ private:
     }
 
     void draw_hint(Gdiplus::Graphics& graphics) {
-        const Rect hint{monitor_.x, monitor_.y + 34, monitor_.width, 30};
-        Gdiplus::Font font(L"Segoe UI", 15.0f, Gdiplus::FontStyleRegular, Gdiplus::UnitPixel);
-        Gdiplus::SolidBrush ink(Gdiplus::Color(255, 244, 248, 255));
-        Gdiplus::StringFormat centered;
-        centered.SetAlignment(Gdiplus::StringAlignmentCenter);
-        graphics.SetTextRenderingHint(Gdiplus::TextRenderingHintAntiAliasGridFit);
-        graphics.DrawString(L"拖动选择截图区域  ·  Esc 取消", -1, &font,
-            Gdiplus::RectF(static_cast<float>(hint.x), static_cast<float>(hint.y),
-                static_cast<float>(hint.width), static_cast<float>(hint.height)), &centered, &ink);
+        const auto scale = editor_scale(selection_display(monitor_, displays_).dpi);
+        const auto px = [scale](int dips) { return editor_pixels(dips, scale); };
+        const int width = std::min(px(250), monitor_.width - px(16));
+        const int height = px(38);
+        if (width <= px(46) || height >= monitor_.height) return;
+        const Rect hint{monitor_.x + (monitor_.width - width) / 2, monitor_.y + px(28), width, height};
+        graphics.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+        draw_panel(graphics, hint, scale, 14);
+        draw_icon(graphics, Icon::Selection, {hint.x + px(8), hint.y, px(28), height}, scale, accent);
+        draw_ui_text(graphics, {hint.x + px(34), hint.y, width - px(43), height},
+            L"拖动框选区域  ·  Esc 取消", px(13), RGB(42, 59, 89));
     }
 
     void draw_selection(Gdiplus::Graphics& graphics) {
@@ -888,43 +939,50 @@ private:
         const int right = selected_.right() - 1;
         const int middle_x = selected_.x + selected_.width / 2;
         const int middle_y = selected_.y + selected_.height / 2;
+        Gdiplus::SolidBrush rim(Gdiplus::Color(150, 242, 247, 255));
+        fill(graphics, {selected_.x - 1, selected_.y - 1, selected_.width + 2, 1}, rim);
+        fill(graphics, {selected_.x - 1, selected_.bottom(), selected_.width + 2, 1}, rim);
+        fill(graphics, {selected_.x - 1, selected_.y, 1, selected_.height}, rim);
+        fill(graphics, {selected_.right(), selected_.y, 1, selected_.height}, rim);
         fill(graphics, {selected_.x, selected_.y, selected_.width, 1}, border);
         fill(graphics, {selected_.x, bottom, selected_.width, 1}, border);
         fill(graphics, {selected_.x, selected_.y, 1, selected_.height}, border);
         fill(graphics, {right, selected_.y, 1, selected_.height}, border);
 
         if (!toolbar_.bounds.empty() && mode_ == Mode::Edit) {
-            const int radius = std::max(2, static_cast<int>(std::lround(2.5f * scale_)));
-            Gdiplus::SolidBrush inner(Gdiplus::Color(255, 255, 255, 255));
+            const int radius = std::max(2, dip(3));
+            graphics.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+            Gdiplus::SolidBrush paper(Gdiplus::Color(255, 255, 255, 255));
+            Gdiplus::Pen edge(accent, std::max(.8f, scale_));
             const std::array handles{
                 Point{selected_.x, selected_.y}, Point{middle_x, selected_.y}, Point{right, selected_.y},
                 Point{selected_.x, middle_y}, Point{right, middle_y},
                 Point{selected_.x, bottom}, Point{middle_x, bottom}, Point{right, bottom}
             };
             for (auto handle : handles) {
-                fill(graphics, {handle.x - radius, handle.y - radius, radius * 2 + 1, radius * 2 + 1}, border);
-                fill(graphics, {handle.x - radius + 1, handle.y - radius + 1, radius * 2 - 1, radius * 2 - 1}, inner);
+                const Rect box{handle.x - radius, handle.y - radius, radius * 2, radius * 2};
+                rounded_rect(graphics, box, 1.7f * scale_, paper, &edge);
             }
         }
 
         const auto visible = intersect(selected_, monitor_);
         if (!visible.empty()) {
             std::wstring text = std::to_wstring(selected_.width) + L" × " + std::to_wstring(selected_.height);
-            const int height = dip(20);
-            const int width = dip(8 * static_cast<int>(text.size()) + 12);
+            const int height = dip(23);
+            const int width = dip(8 * static_cast<int>(text.size()) + 16);
             if (width > monitor_.width || height > monitor_.height) return;
             const int left = std::clamp(visible.x, monitor_.x, monitor_.right() - width);
-            const int above = visible.y - height - dip(5);
+            const int above = visible.y - height - dip(8);
             const int inside = visible.y + dip(7);
             for (int y : {above, inside}) {
                 const Rect label{left, y, width, height};
                 if (y < monitor_.y || label.bottom() > monitor_.bottom()
                     || !intersect(label, toolbar_.bounds).empty())
                     continue;
-                Gdiplus::SolidBrush badge(accent);
+                Gdiplus::SolidBrush badge(Gdiplus::Color(247, 16, 27, 53));
                 graphics.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
-                rounded_rect(graphics, label, 4 * scale_, badge);
-                draw_ui_text(graphics, label, text, dip(12), RGB(255, 255, 255));
+                rounded_rect(graphics, label, 7 * scale_, badge);
+                draw_ui_text(graphics, label, text, dip(12), RGB(251, 253, 255), FW_SEMIBOLD);
                 break;
             }
         }
@@ -944,17 +1002,13 @@ private:
         if (toolbar_.bounds.empty()) return;
         graphics.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
         const float scale = toolbar_.scale;
-        Gdiplus::SolidBrush shadow(Gdiplus::Color(55, 12, 18, 26));
-        Gdiplus::SolidBrush surface(Gdiplus::Color(255, 249, 250, 252));
-        Gdiplus::SolidBrush active(Gdiplus::Color(255, 223, 236, 255));
-        Gdiplus::SolidBrush hover(Gdiplus::Color(255, 235, 239, 245));
-        for (Rect bar : {toolbar_.main, toolbar_.options}) {
-            if (bar.empty()) continue;
-            Rect cast = bar;
-            cast.y += editor_pixels(2, scale);
-            rounded_rect(graphics, cast, 9 * scale, shadow);
-            rounded_rect(graphics, bar, 9 * scale, surface);
-        }
+        const int inset = std::max(1, editor_pixels(2, scale));
+        Gdiplus::SolidBrush active(Gdiplus::Color(255, 228, 235, 255));
+        Gdiplus::SolidBrush hover(Gdiplus::Color(255, 233, 239, 250));
+        Gdiplus::SolidBrush pressed(Gdiplus::Color(255, 215, 226, 250));
+        Gdiplus::Pen divider(Gdiplus::Color(255, 218, 226, 241), .8f * scale);
+        draw_panel(graphics, toolbar_.main, scale, 12);
+        draw_panel(graphics, toolbar_.options, scale, 11);
         for (int index = 0; index < static_cast<int>(tools.size()); ++index) {
             const auto tool = static_cast<Tool>(index);
             const auto box = button(index);
@@ -962,16 +1016,31 @@ private:
                 ? tool_ == tool
                 : tool == (mode_ == Mode::Scroll ? Tool::Scroll : Tool::Record);
             const bool enabled = tool_enabled(tool);
-            if (selected || (enabled && (box.contains(pointer_) || focused_ == index)))
-                rounded_rect(graphics, box, 5 * scale, selected ? active : hover);
-            const auto ink = selected ? accent : enabled ? Gdiplus::Color(255, 47, 57, 72) : Gdiplus::Color(255, 161, 171, 185);
-            draw_icon(graphics, tool_icons[index], box, scale, ink);
+            const bool highlighted = enabled && (box.contains(pointer_) || focused_ == index);
+            const bool primary = enabled && tool == Tool::Copy;
+            if ((tool == Tool::Rectangle || tool == Tool::Undo || tool == Tool::Copy) && button(index - 1).y == box.y) {
+                const int end = editor_pixels(7, scale);
+                graphics.DrawLine(&divider, box.x, box.y + end, box.x, box.bottom() - end);
+            }
+            const auto chip = outset(box, -inset);
+            if (primary) {
+                Gdiplus::SolidBrush button_color(highlighted ? Gdiplus::Color(255, 46, 78, 207) : accent);
+                rounded_rect(graphics, chip, 7 * scale, button_color);
+            } else if (selected || highlighted || pressed_ == index) {
+                rounded_rect(graphics, chip, 7 * scale, pressed_ == index ? pressed : selected ? active : hover);
+            }
+            const auto ink = primary ? Gdiplus::Color(255, 255, 255, 255) : selected ? accent : enabled ? tool_ink : muted_ink;
+            draw_icon(graphics, tool_icons[index], box, scale * 1.05f, ink);
         }
         for (std::size_t index = 0; index < options_.size(); ++index) {
             const auto& option = options_[index];
             const auto box = toolbar_.option_buttons[index];
-            const bool highlighted = option.enabled && (box.contains(pointer_) || focused_ == int(tools.size() + index));
-            if (option.checked || highlighted) rounded_rect(graphics, box, 5 * scale, option.checked ? active : hover);
+            const auto control = static_cast<int>(tools.size() + index);
+            const bool highlighted = option.enabled && (box.contains(pointer_) || focused_ == control);
+            const bool edit_text = option.action == Choice::EditText;
+            if (option.checked || highlighted || edit_text || pressed_ == control)
+                rounded_rect(graphics, outset(box, -inset), 6 * scale,
+                             pressed_ == control ? pressed : option.checked || edit_text ? active : hover);
             draw_option(graphics, option, box, scale);
         }
     }
@@ -986,11 +1055,16 @@ private:
             graphics.FillEllipse(&swatch, x, y, side, side);
             Gdiplus::Pen outline(Gdiplus::Color(72, 25, 40, 64), scale);
             graphics.DrawEllipse(&outline, x, y, side, side);
+            if (option.checked) {
+                const int gap = editor_pixels(2, scale);
+                Gdiplus::Pen ring(accent, std::max(.8f, scale));
+                graphics.DrawEllipse(&ring, x - gap, y - gap, side + 2 * gap, side + 2 * gap);
+            }
             return;
         }
 
-        const auto ink = option.checked ? accent :
-            option.enabled ? Gdiplus::Color(255, 47, 57, 72) : Gdiplus::Color(255, 144, 155, 170);
+        const auto ink = option.checked || option.action == Choice::EditText ? accent :
+            option.enabled ? tool_ink : muted_ink;
         if (option.action == Choice::Stroke) {
             const float x = box.x + box.width * .5f;
             const float y = box.y + box.height * .5f;
@@ -1110,7 +1184,8 @@ private:
             add(Choice::CustomColor, Icon::Palette, L"自定义颜色");
         }
         if (mark) {
-            if (mark->tool == Tool::Text) add(Choice::EditText, Icon::Pen, L"编辑文字");
+            if (mark->tool == Tool::Text)
+                add(Choice::EditText, Icon::Pen, L"双击文字或按 F2 编辑", 85, false, true, L"编辑文字");
             add(Choice::Remove, Icon::Trash, L"删除标注（Delete）");
         }
         if (!status_.empty()) info(188);
@@ -1292,25 +1367,38 @@ private:
 
     void draw_focused_mark(Gdiplus::Graphics& graphics) {
         const auto box = mark_focus_box();
-        Gdiplus::Pen outline(accent, 1.0f);
+        if (intersect(box, selected_).empty()) return;
+        const auto paint_state = graphics.Save();
+        const auto margin = std::max(6, dip(10));
+        graphics.SetClip(gdip_rect(outset(selected_, margin)));
+        graphics.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+        Gdiplus::Pen halo(Gdiplus::Color(195, 255, 255, 255), 2.5f * scale_);
+        graphics.DrawRectangle(&halo, gdip_rect(box));
+        Gdiplus::Pen outline(accent, 1.15f * scale_);
         outline.SetDashStyle(Gdiplus::DashStyleDash);
         graphics.DrawRectangle(&outline, gdip_rect(box));
         Gdiplus::SolidBrush white(Gdiplus::Color(255, 255, 255, 255));
-        const auto radius = std::max(2, dip(3));
+        Gdiplus::Pen edge(accent, 1.2f * scale_);
+        const auto radius = std::max(3, dip(4));
         for (auto corner : {Point{box.x, box.y}, Point{box.right(), box.y}, Point{box.x, box.bottom()}, Point{box.right(), box.bottom()}}) {
             const Rect handle{corner.x - radius, corner.y - radius, radius * 2, radius * 2};
-            fill(graphics, handle, white);
-            Gdiplus::Pen edge(accent, 1.0f);
-            graphics.DrawRectangle(&edge, gdip_rect(handle));
+            graphics.FillEllipse(&white, gdip_rect(handle));
+            graphics.DrawEllipse(&edge, gdip_rect(handle));
         }
+        graphics.Restore(paint_state);
     }
 
     std::optional<std::size_t> mark_at(Point point) const {
         if (!selected_.contains(point)) return std::nullopt;
+        std::optional<std::size_t> interior;
         for (std::size_t i = marks_.size(); i > 0; --i) {
-            if (hits_mark(marks_[i - 1], point, std::max(3, dip(4)))) return i - 1;
+            const auto index = i - 1;
+            const auto hit = hit_mark(marks_[index], point, std::max(3, dip(4)));
+            if (hit == MarkHit::Ink) return index;
+            if (hit == MarkHit::Inside && !interior && (tool_ == Tool::Selection || active_mark_ == index))
+                interior = index;
         }
-        return std::nullopt;
+        return interior;
     }
 
     int mark_edges(Point point) const {
@@ -1323,10 +1411,15 @@ private:
     void set_cursor(Point point) {
         LPCWSTR icon = mode_ == Mode::Edit ? IDC_CROSS : IDC_ARROW;
         int edges = 0;
-        if (mode_ == Mode::Edit) {
-            edges = drag_ == Drag::Resize || drag_ == Drag::ResizeMark
-                ? resize_edges_ : mark_edges(point);
-            if (!edges) edges = edges_at_box(point, selected_, std::max(3, dip(5)));
+        bool over_mark = false;
+        if (mode_ == Mode::Edit && !toolbar_.bounds.contains(point)) {
+            if (drag_ == Drag::Resize || drag_ == Drag::ResizeMark) {
+                edges = resize_edges_;
+            } else if (drag_ == Drag::None && !draw_over_annotation()) {
+                edges = mark_edges(point);
+                if (!edges) over_mark = mark_at(point).has_value();
+                if (!edges && !over_mark) edges = edges_at_box(point, selected_, std::max(3, dip(5)));
+            }
         }
         if (toolbar_.bounds.contains(point) && drag_ == Drag::None) {
             icon = button_at(point) >= 0 ? IDC_HAND : IDC_ARROW;
@@ -1338,7 +1431,7 @@ private:
             icon = IDC_SIZEWE;
         } else if (edges & (Top | Bottom)) {
             icon = IDC_SIZENS;
-        } else if (drag_ == Drag::MoveMark || drag_ == Drag::Move ||
+        } else if (drag_ == Drag::MoveMark || drag_ == Drag::Move || over_mark ||
                    (mode_ == Mode::Edit && tool_ == Tool::Selection && selected_.contains(point))) {
             icon = IDC_SIZEALL;
         } else if (tool_ == Tool::Text && selected_.contains(point) && mode_ == Mode::Edit) {
@@ -1353,6 +1446,10 @@ private:
 
     int mosaic_size(MosaicMode mode) const {
         return mode == MosaicMode::Area ? mosaic_area_size_ : mosaic_brush_size_;
+    }
+
+    bool draw_over_annotation() const {
+        return tool_ != Tool::Selection && (GetKeyState(VK_SHIFT) & 0x8000);
     }
 
     void mouse_down(Point point) {
@@ -1371,28 +1468,28 @@ private:
         previous_ = selected_;
         const auto available = intersect(canvas_, source_);
         drag_origin_ = constrain(point, available);
-        resize_edges_ = mark_edges(point);
+        const bool draw_over = draw_over_annotation();
+        resize_edges_ = draw_over ? 0 : mark_edges(point);
+        const auto found = resize_edges_ || draw_over ? std::nullopt : mark_at(point);
         if (resize_edges_ != 0) {
             drag_mark_ = marks_[*active_mark_];
             drag_ = Drag::ResizeMark;
-        } else if (resize_edges_ = edges_at_box(point, selected_, std::max(3, dip(5))); resize_edges_ != 0) {
+        } else if (found) {
+            active_mark_ = found;
+            drag_mark_ = marks_[*active_mark_];
+            drag_ = Drag::MoveMark;
+        } else if (!draw_over && (resize_edges_ = edges_at_box(point, selected_, std::max(3, dip(5)))) != 0) {
             active_mark_.reset();
             drag_ = Drag::Resize;
         } else if (selected_.contains(point)) {
+            active_mark_.reset();
             if (tool_ == Tool::Text) {
                 open_text(point);
                 return;
             }
             if (tool_ == Tool::Selection) {
-                active_mark_ = mark_at(point);
-                if (active_mark_) {
-                    drag_mark_ = marks_[*active_mark_];
-                    drag_ = Drag::MoveMark;
-                } else {
-                    drag_ = Drag::Move;
-                }
+                drag_ = Drag::Move;
             } else {
-                active_mark_.reset();
                 drag_ = Drag::Mark;
                 draft_.emplace();
                 draft_->tool = tool_;
@@ -1421,10 +1518,11 @@ private:
     }
 
     void double_click(Point point) {
-        if (mode_ != Mode::Edit || tool_ != Tool::Selection || toolbar_.bounds.contains(point)) return;
+        if (mode_ != Mode::Edit || draw_over_annotation() || text_ || toolbar_.bounds.contains(point)) return;
         auto found = mark_at(point);
         if (found && marks_[*found].tool == Tool::Text) {
             active_mark_ = found;
+            update_toolbar();
             open_text(marks_[*found].first, found);
         }
     }
@@ -1471,20 +1569,22 @@ private:
             break;
         case Drag::MoveMark:
         case Drag::ResizeMark: {
-            auto original = mark_bounds(*drag_mark_);
+            const auto original = mark_bounds(*drag_mark_);
+            const Point delta{limit.x - drag_origin_.x, limit.y - drag_origin_.y};
             auto adjusted = original;
-            if (drag_ == Drag::MoveMark) {
-                adjusted.x += limit.x - drag_origin_.x;
-                adjusted.y += limit.y - drag_origin_.y;
-                if (original.width <= selected_.width)
+            if (drag_ == Drag::MoveMark && (delta.x != 0 || delta.y != 0)) {
+                adjusted.x += delta.x;
+                adjusted.y += delta.y;
+                if (delta.x && original.width <= selected_.width)
                     adjusted.x = std::clamp(adjusted.x, selected_.x, selected_.right() - original.width);
-                if (original.height <= selected_.height)
+                if (delta.y && original.height <= selected_.height)
                     adjusted.y = std::clamp(adjusted.y, selected_.y, selected_.bottom() - original.height);
-            } else {
-                const int gap = std::max(3, dip(4));
-                point.x += resize_edges_ & Left ? gap : -gap;
-                point.y += resize_edges_ & Top ? gap : -gap;
-                adjusted = resize_bounds(original, constrain(point, selected_), resize_edges_);
+            } else if (drag_ == Drag::ResizeMark && (delta.x != 0 || delta.y != 0)) {
+                const Point handle{
+                    delta.x + (resize_edges_ & Left ? original.x : original.right()),
+                    delta.y + (resize_edges_ & Top ? original.y : original.bottom())
+                };
+                adjusted = resize_bounds(original, constrain(handle, selected_), resize_edges_);
             }
             drag_changed_ = adjusted != original;
             auto next = *drag_mark_;
@@ -1502,6 +1602,7 @@ private:
             const int index = std::exchange(pressed_, -1);
             ReleaseCapture();
             if (button_at(point) == index) press_button(index);
+            else redraw();
             return;
         }
         if (drag_ == Drag::None) return;
@@ -1533,8 +1634,11 @@ private:
     }
 
     void cancel_drag() {
-        pressed_ = -1;
-        if (drag_ == Drag::None) return;
+        const int pressed = std::exchange(pressed_, -1);
+        if (drag_ == Drag::None) {
+            if (pressed >= 0) redraw();
+            return;
+        }
         drag_ = Drag::None;
         selected_ = previous_;
         if (drag_mark_ && active_mark_) marks_[*active_mark_] = std::move(*drag_mark_);
@@ -1588,6 +1692,7 @@ private:
             marks_.pop_back();
             throw;
         }
+        active_mark_ = index;
     }
 
     void change_mark(std::size_t index, Mark mark) {
@@ -1614,9 +1719,11 @@ private:
         case UndoType::Add: marks_.erase(marks_.begin() + static_cast<std::ptrdiff_t>(step.index)); break;
         case UndoType::Change:
             marks_[step.index] = std::move(*step.mark);
+            active_mark_ = step.index;
             break;
         case UndoType::Remove:
             marks_.insert(marks_.begin() + static_cast<std::ptrdiff_t>(step.index), std::move(*step.mark));
+            active_mark_ = step.index;
             break;
         }
     }
@@ -1627,7 +1734,10 @@ private:
             self->refresh_sample();
         if (message == WM_NCDESTROY) {
             RemoveWindowSubclass(edit, text_proc, id);
-            if (self->text_ == edit) self->text_ = nullptr;
+            if (self->text_ == edit) {
+                self->text_ = nullptr;
+                self->editing_text_.reset();
+            }
         }
         if (message == WM_KEYDOWN && (wparam == VK_RETURN || wparam == VK_ESCAPE)) {
             // Let an active IME composition consume Enter and Escape first.
@@ -1647,31 +1757,39 @@ private:
     }
 
     void open_text(Point point, std::optional<std::size_t> editing = std::nullopt) {
+        if (text_) return;
         const auto visible = intersect(selected_, canvas_);
-        const int height = dip(30);
-        const int width = std::min(dip(250), canvas_.width);
-        const int left = std::clamp(point.x, 0, canvas_.right() - width);
-        const int top = std::clamp(point.y, 0, std::max(0, canvas_.bottom() - height));
-        editing_text_ = editing;
+        const int height = std::min(dip(36), canvas_.height);
+        const int measured_width = editing ? marks_[*editing].text_extent.x : 0;
+        const int width = std::min(canvas_.width, std::clamp(measured_width + dip(32), dip(218), dip(374)));
+        const int padding = std::min({dip(6), (width - 1) / 2, (height - 1) / 2});
+        const int left = std::clamp(point.x - padding - dip(2), 0, canvas_.right() - width);
+        const int top = std::clamp(point.y - padding, 0, canvas_.bottom() - height);
         text_anchor_ = editing ? marks_[*editing].first
             : Point{std::min(point.x, std::max(visible.x, visible.right() - dip(12))),
                     std::min(point.y, std::max(visible.y, visible.bottom() - dip(20)))};
         if (text_font_) DeleteObject(text_font_);
         text_font_ = CreateFontW(-dip(17), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
-            OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, DEFAULT_QUALITY, DEFAULT_PITCH, L"Segoe UI");
-        text_ = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", editing ? marks_[*editing].text.c_str() : L"",
+            OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Segoe UI");
+        text_ = CreateWindowExW(0, L"EDIT", editing ? marks_[*editing].text.c_str() : L"",
             WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL,
-            left, top, width, height, hwnd_, nullptr, GetModuleHandleW(nullptr), nullptr);
+            left + padding, top + padding, width - 2 * padding, height - 2 * padding,
+            hwnd_, nullptr, GetModuleHandleW(nullptr), nullptr);
         if (!text_) throw std::runtime_error("Cannot create text input");
         if (text_font_) SendMessageW(text_, WM_SETFONT, reinterpret_cast<WPARAM>(text_font_), TRUE);
+        SendMessageW(text_, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN, MAKELPARAM(dip(2), dip(2)));
         SendMessageW(text_, EM_SETCUEBANNER, TRUE, reinterpret_cast<LPARAM>(L"输入文字后按 Enter"));
         if (!SetWindowSubclass(text_, text_proc, 1, reinterpret_cast<DWORD_PTR>(this))) {
             HWND failed = std::exchange(text_, nullptr);
             DestroyWindow(failed);
             throw std::runtime_error("Cannot initialize text input");
         }
+        editing_text_ = editing;
+        text_box_ = {left, top, width, height};
         SetFocus(text_);
         if (editing) SendMessageW(text_, EM_SETSEL, 0, -1);
+        update_toolbar();
+        redraw();
     }
 
     void finish_text(bool commit) {
@@ -1716,6 +1834,10 @@ private:
             return true;
         }
         if (toolbar_.bounds.empty()) return false;
+        if (key == VK_F2 && mode_ == Mode::Edit && active_mark_ && marks_[*active_mark_].tool == Tool::Text) {
+            open_text(marks_[*active_mark_].first, active_mark_);
+            return true;
+        }
         if (key == VK_DELETE && mode_ == Mode::Edit && active_mark_) {
             remove_mark();
             update_toolbar();
@@ -2177,10 +2299,7 @@ private:
         if (overview_bounds_.empty() || overview_.empty()) return;
         const int header = editor_pixels(22, overview_scale_);
         const auto& panel = overview_bounds_;
-        Gdiplus::SolidBrush surface(Gdiplus::Color(255, 249, 250, 252));
-        Gdiplus::SolidBrush shadow(Gdiplus::Color(52, 12, 18, 26));
-        rounded_rect(graphics, {panel.x, panel.y + 2, panel.width, panel.height}, 8 * overview_scale_, shadow);
-        rounded_rect(graphics, panel, 8 * overview_scale_, surface);
+        draw_panel(graphics, panel, overview_scale_, 10);
         const auto label = std::to_wstring(scroll_->width()) + L" × " + std::to_wstring(scroll_->height());
         draw_ui_text(graphics, {panel.x, panel.y, panel.width, header}, label,
                      editor_pixels(12, overview_scale_), RGB(61, 75, 97));
@@ -2387,6 +2506,7 @@ private:
     HWND text_ = nullptr;
     HFONT text_font_ = nullptr;
     Point text_anchor_{};
+    Rect text_box_{};
     HDC memory_ = nullptr;
     HBITMAP buffer_ = nullptr;
     HGDIOBJ old_bitmap_ = nullptr;
