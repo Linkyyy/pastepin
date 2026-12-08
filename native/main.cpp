@@ -37,19 +37,24 @@ struct TrayMenuStyle {
     UINT dpi = 96;
     HFONT label = nullptr;
     HFONT key = nullptr;
+    HFONT title = nullptr;
     HBRUSH background = CreateSolidBrush(colors.surface);
+    int width = 0;
 
     explicit TrayMenuStyle(POINT anchor) {
         UINT vertical = 96;
         if (FAILED(GetDpiForMonitor(MonitorFromPoint(anchor, MONITOR_DEFAULTTONEAREST), MDT_EFFECTIVE_DPI,
                                    &dpi, &vertical))) dpi = 96;
         label = ui::make_font(14, dpi);
-        key = ui::make_font(12, dpi);
+        key = ui::make_font(12, dpi, FW_MEDIUM);
+        title = ui::make_font(17, dpi, FW_SEMIBOLD);
+        width = ui::px(264, dpi);
     }
 
     ~TrayMenuStyle() {
         if (label) DeleteObject(label);
         if (key) DeleteObject(key);
+        if (title) DeleteObject(title);
         if (background) DeleteObject(background);
     }
 };
@@ -58,7 +63,8 @@ struct TrayMenuRow {
     const TrayMenuStyle* style;
     ui::Glyph glyph;
     const wchar_t* label;
-    std::wstring keys{};
+    std::vector<std::wstring> keys;
+    HICON brand = nullptr;
 };
 
 void add_menu_row(HMENU menu, UINT command, const TrayMenuRow& row) {
@@ -66,7 +72,7 @@ void add_menu_row(HMENU menu, UINT command, const TrayMenuRow& row) {
     item.cbSize = sizeof(item);
     item.fMask = MIIM_FTYPE | MIIM_STRING | MIIM_DATA | MIIM_ID | MIIM_STATE;
     item.fType = MFT_OWNERDRAW;
-    if (!row.label) item.fState = MFS_DISABLED;
+    if (!command) item.fState = MFS_DISABLED;
     item.wID = command;
     item.dwTypeData = const_cast<wchar_t*>(row.label ? row.label : L"");
     item.dwItemData = reinterpret_cast<ULONG_PTR>(&row);
@@ -76,8 +82,8 @@ void add_menu_row(HMENU menu, UINT command, const TrayMenuRow& row) {
 bool measure_menu_row(MEASUREITEMSTRUCT* measure) {
     if (!measure || measure->CtlType != ODT_MENU || !measure->itemData) return false;
     const auto& row = *reinterpret_cast<const TrayMenuRow*>(measure->itemData);
-    measure->itemWidth = ui::px(257, row.style->dpi);
-    measure->itemHeight = ui::px(row.label ? 34 : 8, row.style->dpi);
+    measure->itemWidth = row.style->width;
+    measure->itemHeight = ui::px(!row.label ? 8 : row.brand ? 47 : 34, row.style->dpi);
     return true;
 }
 
@@ -91,36 +97,45 @@ bool draw_menu_row(const DRAWITEMSTRUCT* item) {
     const auto dc = item->hDC;
     const int state = SaveDC(dc);
     ui::fill(dc, bounds, style.colors.surface);
+    if (row.brand) {
+        const RECT band{bounds.left + px(5), bounds.top + px(4), bounds.right - px(5), bounds.bottom - px(4)};
+        ui::rounded(dc, band, px(10), style.colors.page, style.colors.page);
+        const int side = px(25);
+        DrawIconEx(dc, band.left + px(10), (band.top + band.bottom - side) / 2, row.brand, side, side, 0, nullptr,
+                   DI_NORMAL);
+        if (style.title) SelectObject(dc, style.title);
+        ui::text(dc, {band.left + px(45), band.top, band.right - px(10), band.bottom}, row.label,
+                 style.colors.ink, DT_LEFT);
+        if (state) RestoreDC(dc, state);
+        return true;
+    }
     if (!row.label) {
         const int y = (bounds.top + bounds.bottom) / 2;
-        ui::fill(dc, {bounds.left + px(10), y, bounds.right - px(10), y + 1}, style.colors.border);
+        ui::fill(dc, {bounds.left + px(13), y, bounds.right - px(13), y + 1}, style.colors.border);
         if (state) RestoreDC(dc, state);
         return true;
     }
     if (selected) {
-        ui::rounded(dc, {bounds.left + px(3), bounds.top + px(1), bounds.right - px(3), bounds.bottom - px(1)},
+        ui::rounded(dc, {bounds.left + px(5), bounds.top + px(1), bounds.right - px(5), bounds.bottom - px(1)},
                     px(10), style.colors.hover, style.colors.hover);
     }
 
-    const RECT tile{bounds.left + px(10), bounds.top + px(6), bounds.left + px(32), bounds.bottom - px(6)};
-    ui::rounded(dc, tile, px(6), style.colors.tile, style.colors.tile);
+    const RECT tile{bounds.left + px(12), bounds.top + px(5), bounds.left + px(36), bounds.bottom - px(5)};
+    ui::rounded(dc, tile, px(8), style.colors.tile, style.colors.tile);
     ui::draw_glyph(dc, row.glyph, tile, style.dpi,
         row.glyph == ui::Glyph::Exit ? style.colors.error : style.colors.active_ink);
-    auto text_right = bounds.right - px(12);
+    auto text_right = bounds.right - px(14);
     if (!row.keys.empty()) {
         if (style.key) SelectObject(dc, style.key);
-        SIZE size{};
-        GetTextExtentPoint32W(dc, row.keys.c_str(), static_cast<int>(row.keys.size()), &size);
-        const auto key_width = std::clamp<int>(size.cx + px(14), px(34), px(128));
-        const RECT keycap{text_right - key_width, bounds.top + px(7), text_right, bounds.bottom - px(7)};
-        ui::rounded(dc, keycap, px(6), style.colors.surface, style.colors.border);
-        ui::text(dc, {keycap.left + px(4), keycap.top, keycap.right - px(4), keycap.bottom},
-                 row.keys, style.colors.muted, DT_CENTER);
-        text_right = keycap.left - px(8);
+        const auto key_left = std::max(bounds.left + px(132), text_right - ui::keycaps_width(dc, row.keys, style.dpi));
+        ui::draw_keycaps(dc, {key_left, bounds.top + px(7), text_right, bounds.bottom - px(7)},
+                         row.keys, style.dpi, style.colors);
+        text_right = key_left - px(8);
     }
     if (style.label) SelectObject(dc, style.label);
-    ui::text(dc, {bounds.left + px(41), bounds.top, text_right, bounds.bottom}, row.label,
-             selected ? style.colors.active_ink : style.colors.ink, DT_LEFT);
+    ui::text(dc, {bounds.left + px(46), bounds.top, text_right, bounds.bottom}, row.label,
+             row.glyph == ui::Glyph::Exit ? style.colors.error : selected ? style.colors.active_ink : style.colors.ink,
+             DT_LEFT);
     if (state) RestoreDC(dc, state);
     return true;
 }
@@ -173,15 +188,26 @@ struct Tray {
         info.hbrBack = style.background;
         if (info.hbrBack) SetMenuInfo(popup, &info);
         std::array<TrayMenuRow, tool_names.size()> rows{};
-        const TrayMenuRow divider{&style, ui::Glyph::Region, nullptr};
+        const TrayMenuRow header{&style, ui::Glyph::Region, L"Pastepin", {}, icon};
+        const TrayMenuRow divider{&style, ui::Glyph::Region, nullptr, {}};
+        const HDC measure = GetDC(window);
+        const auto previous = measure && style.key ? SelectObject(measure, style.key) : nullptr;
         for (std::size_t i = 0; i < tool_names.size(); ++i) {
+            rows[i] = {&style, ui::tool_glyphs[i], tool_names[i], shortcut_keys(shortcuts[i])};
+            if (measure) style.width = std::max(style.width,
+                ui::px(153, style.dpi) + ui::keycaps_width(measure, rows[i].keys, style.dpi));
+        }
+        if (measure) {
+            if (previous) SelectObject(measure, previous);
+            ReleaseDC(window, measure);
+        }
+        if (icon) add_menu_row(popup, 0, header);
+        for (std::size_t i = 0; i < rows.size(); ++i) {
             if (i == 3 || i == 5) add_menu_row(popup, 0, divider);
-            rows[i] = {&style, ui::tool_glyphs[i], tool_names[i]};
-            if (shortcuts[i].key) rows[i].keys = shortcut_label(shortcuts[i]);
             add_menu_row(popup, static_cast<UINT>(i + 1), rows[i]);
         }
-        TrayMenuRow settings{&style, ui::Glyph::Keyboard, L"快捷键设置…"};
-        TrayMenuRow quit{&style, ui::Glyph::Exit, L"退出 Pastepin"};
+        const TrayMenuRow settings{&style, ui::Glyph::Keyboard, L"快捷键设置…", {}};
+        const TrayMenuRow quit{&style, ui::Glyph::Exit, L"退出 Pastepin", {}};
         add_menu_row(popup, 0, divider);
         add_menu_row(popup, settings_command, settings);
         add_menu_row(popup, quit_command, quit);

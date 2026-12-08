@@ -105,12 +105,14 @@ struct Dialog {
     HWND owner;
     Shortcuts candidate;
     ui::Colors colors = ui::colors();
-    HBRUSH background = CreateSolidBrush(colors.surface);
+    HBRUSH background = CreateSolidBrush(colors.page);
+    HBRUSH surface = CreateSolidBrush(colors.surface);
     HFONT title = nullptr;
 
     ~Dialog() {
         if (title) DeleteObject(title);
         if (background) DeleteObject(background);
+        if (surface) DeleteObject(surface);
     }
 };
 
@@ -187,9 +189,9 @@ void paint_action(const DRAWITEMSTRUCT& item, const ui::Colors& colors) {
     const bool primary = item.CtlID == IDOK;
     const auto face = primary ? colors.accent : (item.itemState & ODS_SELECTED) ? colors.hover : colors.surface;
     const auto border = primary ? colors.accent : colors.border;
-    const auto ink = primary ? GetSysColor(COLOR_HIGHLIGHTTEXT) : colors.ink;
-    ui::fill(dc, bounds, colors.surface);
-    ui::rounded(dc, bounds, px(9), face, border);
+    const auto ink = primary ? colors.on_accent : colors.ink;
+    ui::fill(dc, bounds, colors.page);
+    ui::rounded(dc, bounds, px(11), face, border);
     const RECT glyph{bounds.left + px(12), bounds.top, bounds.left + px(32), bounds.bottom};
     ui::draw_glyph(dc, primary ? ui::Glyph::Check : ui::Glyph::Close, glyph, dpi, ink);
     if (auto font = SendMessageW(item.hwndItem, WM_GETFONT, 0, 0)) SelectObject(dc, reinterpret_cast<HFONT>(font));
@@ -210,12 +212,17 @@ void paint_binding(const DRAWITEMSTRUCT& item, Shortcut binding, const ui::Color
     const bool focused = GetFocus() == item.hwndItem;
     const auto bounds = item.rcItem;
     ui::fill(dc, bounds, colors.surface);
-    ui::rounded(dc, bounds, px(9), focused ? colors.hover : colors.tile, focused ? colors.accent : colors.border);
-    const auto glyph = RECT{bounds.left + px(6), bounds.top, bounds.left + px(32), bounds.bottom};
+    const RECT field{bounds.left, bounds.top + px(2), bounds.right, bounds.bottom - px(2)};
+    ui::rounded(dc, field, px(10), focused ? colors.hover : colors.page, focused ? colors.accent : colors.page);
+    const auto glyph = RECT{field.right - px(30), field.top, field.right - px(6), field.bottom};
     ui::draw_glyph(dc, ui::Glyph::Keyboard, glyph, dpi, focused ? colors.active_ink : colors.muted);
     if (auto font = SendMessageW(item.hwndItem, WM_GETFONT, 0, 0)) SelectObject(dc, reinterpret_cast<HFONT>(font));
-    ui::text(dc, {glyph.right + px(4), bounds.top, bounds.right - px(8), bounds.bottom},
-             shortcut_label(binding), binding.key ? (focused ? colors.active_ink : colors.ink) : colors.muted, DT_LEFT);
+    if (binding.key) {
+        ui::draw_keycaps(dc, {field.left + px(7), field.top + px(4), glyph.left - px(3), field.bottom - px(4)},
+                         shortcut_keys(binding), dpi, colors);
+    } else {
+        ui::text(dc, {field.left + px(9), field.top, glyph.left, field.bottom}, L"未设置", colors.muted, DT_LEFT);
+    }
     if (saved) RestoreDC(dc, saved);
 }
 
@@ -223,16 +230,31 @@ void paint_dialog(HWND window, const ui::Colors& colors) {
     PAINTSTRUCT paint{};
     const auto dc = BeginPaint(window, &paint);
     const auto dpi = GetDpiForWindow(window);
-    RECT area{15, 0, 29, 0};
-    MapDialogRect(window, &area);
+    const auto units = [&](RECT bounds) {
+        MapDialogRect(window, &bounds);
+        return bounds;
+    };
+    const RECT header = units({14, 12, 39, 38});
+    ui::rounded(dc, header, ui::px(12, dpi), colors.accent, colors.accent);
+    ui::draw_glyph(dc, ui::Glyph::Keyboard, header, dpi, colors.on_accent);
+
+    const auto card = units({13, 50, 301, 231});
+    ui::rounded(dc, card, ui::px(15, dpi), colors.surface, colors.border);
+    const RECT area = units({21, 0, 35, 0});
     for (std::size_t i = 0; i < tool_names.size(); ++i) {
         RECT row{};
         const auto key = GetDlgItem(window, IDC_SHORTCUT_FIRST + static_cast<int>(i));
         if (!GetWindowRect(key, &row)) continue;
         MapWindowPoints(nullptr, window, reinterpret_cast<POINT*>(&row), 2);
-        const RECT tile{area.left, row.top + ui::px(3, dpi), area.right, row.bottom - ui::px(3, dpi)};
-        ui::rounded(dc, tile, ui::px(6, dpi), colors.tile, colors.tile);
+        const auto size = area.right - area.left;
+        const auto top = (row.top + row.bottom - size) / 2;
+        const RECT tile{area.left, top, area.right, top + size};
+        ui::rounded(dc, tile, ui::px(7, dpi), colors.tile, colors.tile);
         ui::draw_glyph(dc, ui::tool_glyphs[i], tile, dpi, colors.active_ink);
+        if (i + 1 < tool_names.size()) {
+            const int y = row.bottom + ui::px(2, dpi);
+            ui::fill(dc, {area.left, y, row.right, y + 1}, colors.border);
+        }
     }
     EndPaint(window, &paint);
 }
@@ -260,7 +282,7 @@ INT_PTR CALLBACK edit_dialog(HWND window, UINT message, WPARAM w, LPARAM l) {
         SetBkMode(dc, TRANSPARENT);
         SetTextColor(dc, id == IDC_SHORTCUT_HINT ? state->colors.muted :
                         id == IDC_SHORTCUT_STATUS ? state->colors.error : state->colors.ink);
-        return reinterpret_cast<INT_PTR>(state->background);
+        return reinterpret_cast<INT_PTR>(id == -1 && message == WM_CTLCOLORSTATIC ? state->surface : state->background);
     }
     if (message == WM_PAINT) {
         paint_dialog(window, state->colors);
@@ -313,23 +335,39 @@ Shortcuts load_shortcuts() {
     return result;
 }
 
-std::wstring shortcut_label(Shortcut shortcut) {
-    if (!shortcut.key) return L"未设置";
-    std::wstring text;
-    if (shortcut.modifiers & MOD_CONTROL) text += L"Ctrl+";
-    if (shortcut.modifiers & MOD_ALT) text += L"Alt+";
-    if (shortcut.modifiers & MOD_SHIFT) text += L"Shift+";
-    if (shortcut.modifiers & MOD_WIN) text += L"Win+";
-    if (shortcut.key >= VK_F1 && shortcut.key <= VK_F24)
-        return text + L"F" + std::to_wstring(shortcut.key - VK_F1 + 1);
-    if ((shortcut.key >= 'A' && shortcut.key <= 'Z') || (shortcut.key >= '0' && shortcut.key <= '9'))
-        return text + static_cast<wchar_t>(shortcut.key);
+static std::wstring key_name(UINT key_code) {
+    if (key_code >= VK_F1 && key_code <= VK_F24)
+        return L"F" + std::to_wstring(key_code - VK_F1 + 1);
+    if ((key_code >= 'A' && key_code <= 'Z') || (key_code >= '0' && key_code <= '9'))
+        return std::wstring(1, static_cast<wchar_t>(key_code));
     wchar_t key[64]{};
-    UINT scan = MapVirtualKeyW(shortcut.key, MAPVK_VK_TO_VSC_EX);
+    UINT scan = MapVirtualKeyW(key_code, MAPVK_VK_TO_VSC_EX);
     LONG param = static_cast<LONG>((scan & 0xff) << 16);
     if (scan & 0xff00) param |= 1 << 24;
-    if (GetKeyNameTextW(param, key, static_cast<int>(std::size(key)))) return text + key;
-    return text + L"VK " + std::to_wstring(shortcut.key);
+    if (GetKeyNameTextW(param, key, static_cast<int>(std::size(key)))) return key;
+    return L"VK " + std::to_wstring(key_code);
+}
+
+std::vector<std::wstring> shortcut_keys(Shortcut shortcut) {
+    if (!shortcut.key) return {};
+    std::vector<std::wstring> keys;
+    if (shortcut.modifiers & MOD_CONTROL) keys.emplace_back(L"Ctrl");
+    if (shortcut.modifiers & MOD_ALT) keys.emplace_back(L"Alt");
+    if (shortcut.modifiers & MOD_SHIFT) keys.emplace_back(L"Shift");
+    if (shortcut.modifiers & MOD_WIN) keys.emplace_back(L"Win");
+    keys.push_back(key_name(shortcut.key));
+    return keys;
+}
+
+std::wstring shortcut_label(Shortcut shortcut) {
+    const auto keys = shortcut_keys(shortcut);
+    if (keys.empty()) return L"未设置";
+    std::wstring label;
+    for (const auto& key : keys) {
+        if (!label.empty()) label += L'+';
+        label += key;
+    }
+    return label;
 }
 
 std::wstring register_shortcuts(HWND window, const Shortcuts& shortcuts) {

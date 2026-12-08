@@ -12,24 +12,27 @@ inline constexpr std::array tool_glyphs{Glyph::Region, Glyph::Window, Glyph::Dis
 static_assert(tool_glyphs.size() == tool_names.size());
 
 struct Colors {
-    COLORREF surface = RGB(250, 252, 255);
-    COLORREF ink = RGB(28, 41, 62);
-    COLORREF muted = RGB(79, 95, 121);
-    COLORREF border = RGB(215, 225, 239);
-    COLORREF tile = RGB(236, 242, 251);
-    COLORREF hover = RGB(224, 236, 255);
-    COLORREF active_ink = RGB(30, 80, 160);
-    COLORREF accent = RGB(53, 114, 229);
-    COLORREF error = RGB(152, 47, 50);
+    COLORREF surface = RGB(252, 253, 255);
+    COLORREF page = RGB(239, 243, 250);
+    COLORREF ink = RGB(29, 41, 67);
+    COLORREF muted = RGB(81, 97, 128);
+    COLORREF border = RGB(217, 225, 241);
+    COLORREF tile = RGB(237, 242, 255);
+    COLORREF hover = RGB(228, 235, 255);
+    COLORREF active_ink = RGB(48, 73, 157);
+    COLORREF accent = RGB(62, 94, 207);
+    COLORREF on_accent = RGB(255, 255, 255);
+    COLORREF error = RGB(154, 49, 58);
 };
 
 inline Colors colors() {
     HIGHCONTRASTW high{};
     high.cbSize = sizeof(high);
     if (SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(high), &high, 0) && (high.dwFlags & HCF_HIGHCONTRASTON)) {
-        return {GetSysColor(COLOR_WINDOW), GetSysColor(COLOR_WINDOWTEXT), GetSysColor(COLOR_WINDOWTEXT),
-            GetSysColor(COLOR_WINDOWTEXT), GetSysColor(COLOR_WINDOW), GetSysColor(COLOR_HIGHLIGHT),
-            GetSysColor(COLOR_HIGHLIGHTTEXT), GetSysColor(COLOR_HIGHLIGHT), GetSysColor(COLOR_WINDOWTEXT)};
+        return {GetSysColor(COLOR_WINDOW), GetSysColor(COLOR_WINDOW), GetSysColor(COLOR_WINDOWTEXT),
+            GetSysColor(COLOR_WINDOWTEXT), GetSysColor(COLOR_WINDOWTEXT), GetSysColor(COLOR_WINDOW),
+            GetSysColor(COLOR_HIGHLIGHT), GetSysColor(COLOR_HIGHLIGHTTEXT), GetSysColor(COLOR_HIGHLIGHT),
+            GetSysColor(COLOR_HIGHLIGHTTEXT), GetSysColor(COLOR_WINDOWTEXT)};
     }
     return {};
 }
@@ -63,6 +66,31 @@ inline void text(HDC dc, RECT bounds, std::wstring_view label, COLORREF color, U
     SetTextColor(dc, color);
     DrawTextW(dc, label.data(), static_cast<int>(label.size()), &bounds,
         alignment | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+}
+
+inline int keycap_width(HDC dc, const std::wstring& key, UINT dpi) {
+    SIZE measured{};
+    GetTextExtentPoint32W(dc, key.c_str(), static_cast<int>(key.size()), &measured);
+    return std::max(px(24, dpi), static_cast<int>(measured.cx) + px(12, dpi));
+}
+
+inline int keycaps_width(HDC dc, const std::vector<std::wstring>& keys, UINT dpi) {
+    if (keys.empty()) return 0;
+    int width = px(4, dpi) * static_cast<int>(keys.size() - 1);
+    for (const auto& key : keys) width += keycap_width(dc, key, dpi);
+    return width;
+}
+
+inline void draw_keycaps(HDC dc, RECT area, const std::vector<std::wstring>& keys, UINT dpi, const Colors& colors) {
+    for (const auto& key : keys) {
+        const auto right = std::min(area.right, area.left + keycap_width(dc, key, dpi));
+        if (right - area.left < px(12, dpi)) break;
+        const RECT cap{area.left, area.top, right, area.bottom};
+        rounded(dc, cap, px(7, dpi), colors.surface, colors.border);
+        const auto inset = px(4, dpi);
+        text(dc, {cap.left + inset, cap.top, cap.right - inset, cap.bottom}, key, colors.ink, DT_CENTER);
+        area.left = cap.right + px(4, dpi);
+    }
 }
 
 inline void draw_glyph(HDC dc, Glyph glyph, RECT bounds, UINT dpi, COLORREF ink) {

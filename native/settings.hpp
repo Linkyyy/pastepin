@@ -4,6 +4,7 @@
 
 #include <array>
 #include <string>
+#include <vector>
 
 namespace pastepin {
 
@@ -21,6 +22,7 @@ struct Shortcut {
 using Shortcuts = std::array<Shortcut, tool_names.size()>;
 
 Shortcuts load_shortcuts();
+std::vector<std::wstring> shortcut_keys(Shortcut shortcut);
 std::wstring shortcut_label(Shortcut shortcut);
 std::wstring register_shortcuts(HWND window, const Shortcuts& shortcuts);
 void unregister_shortcuts(HWND window);
