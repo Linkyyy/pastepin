@@ -11,6 +11,7 @@
 #include "geometry.hpp"
 #include <cstdint>
 #include <optional>
+#include <string>
 #include <vector>
 
 namespace pastepin {
@@ -24,12 +25,7 @@ struct Image {
 };
 
 enum class CaptureTarget { Region, Window, Display };
-enum class SelectionAction { Scroll, Record };
-
-struct SelectedAction {
-    SelectionAction action;
-    Rect area; // Absolute physical screen pixels.
-};
+enum class EditorEntry { Screenshot, Scroll, Record };
 
 Rect desktop_bounds();
 Rect display_at_cursor();
@@ -38,15 +34,15 @@ HWND window_at(Point cursor, HWND ignored = nullptr);
 Image capture_rect(Rect area);
 Image capture_window(HWND window);
 void copy_image(const Image& image);
+void copy_text(const std::wstring& text);
 bool save_image(HWND owner, const Image& image, bool png_only = false);
 void pick_color(HINSTANCE instance);
 std::optional<Rect> select_region(HINSTANCE instance);
 HWND select_window(HINSTANCE instance);
-std::optional<SelectedAction> edit_selection(HINSTANCE instance, Image image,
-                                              Rect source_bounds, bool existing_selection);
-void scroll_capture(HINSTANCE instance, Rect box);
+void edit_selection(HINSTANCE instance, Image image, Rect source_bounds, bool existing_selection,
+                    EditorEntry entry = EditorEntry::Screenshot);
+void pin_image(Image image, Rect anchor);
 void record(HINSTANCE instance, CaptureTarget target);
-void record_region(HINSTANCE instance, Rect area);
 void stop_recording();
 
 } // namespace pastepin

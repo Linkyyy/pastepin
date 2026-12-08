@@ -91,20 +91,6 @@ struct Tray {
         if (chosen) PostMessageW(window, tray_command, chosen, 0);
     }
 
-    void edit(Image image, Rect bounds, bool existing_selection) const {
-        auto result = edit_selection(instance, std::move(image), bounds, existing_selection);
-        if (!result) return;
-        DwmFlush();
-        switch (result->action) {
-        case SelectionAction::Scroll:
-            scroll_capture(instance, result->area);
-            break;
-        case SelectionAction::Record:
-            record_region(instance, result->area);
-            break;
-        }
-    }
-
     void invoke(UINT command) {
         if (exiting) return;
         if (command == quit_command) {
@@ -120,9 +106,13 @@ struct Tray {
         try {
             DwmFlush();
             switch (command) {
-            case 1: {
+            case 1:
+            case 5:
+            case 6: {
                 auto bounds = desktop_bounds();
-                edit(capture_rect(bounds), bounds, false);
+                auto entry = command == 5 ? EditorEntry::Scroll :
+                    command == 6 ? EditorEntry::Record : EditorEntry::Screenshot;
+                edit_selection(instance, capture_rect(bounds), bounds, false, entry);
                 break;
             }
             case 2:
@@ -133,22 +123,16 @@ struct Tray {
                         area = intersect(area, desktop_bounds());
                     area.width = image.width;
                     area.height = image.height;
-                    edit(std::move(image), area, true);
+                    edit_selection(instance, std::move(image), area, true);
                 }
                 break;
             case 3: {
                 auto area = display_at_cursor();
-                edit(capture_rect(area), area, true);
+                edit_selection(instance, capture_rect(area), area, true);
                 break;
             }
             case 4:
                 pick_color(instance);
-                break;
-            case 5:
-                if (auto area = select_region(instance)) scroll_capture(instance, *area);
-                break;
-            case 6:
-                record(instance, CaptureTarget::Region);
                 break;
             case 7:
                 record(instance, CaptureTarget::Window);

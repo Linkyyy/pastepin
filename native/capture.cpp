@@ -13,8 +13,6 @@
 
 namespace pastepin {
 
-void copy_text(const std::wstring& text);
-
 namespace {
 
 Rect as_rect(const RECT& rect) {

@@ -107,6 +107,7 @@ public:
     const decltype(&MFCreateMediaType) create_media_type = platform_.function<decltype(&MFCreateMediaType)>("MFCreateMediaType");
     const decltype(&MFCreateMemoryBuffer) create_memory_buffer = platform_.function<decltype(&MFCreateMemoryBuffer)>("MFCreateMemoryBuffer");
     const decltype(&MFCreateSample) create_sample = platform_.function<decltype(&MFCreateSample)>("MFCreateSample");
+    const decltype(&MFCreateFile) create_file = platform_.function<decltype(&MFCreateFile)>("MFCreateFile");
     const decltype(&MFCreateSinkWriterFromURL) create_sink_writer =
         read_write_.function<decltype(&MFCreateSinkWriterFromURL)>("MFCreateSinkWriterFromURL");
 
@@ -264,6 +265,14 @@ void set_audio_format(IMFMediaType& type, const GUID& subtype) {
     check(type.SetUINT32(MF_MT_AUDIO_BITS_PER_SAMPLE, bits_per_sample), "Media Foundation sample size");
 }
 
+struct Mp4File {
+    ComPtr<IMFByteStream> stream;
+
+    ~Mp4File() {
+        if (stream.get()) stream->Close();
+    }
+};
+
 class Mp4Sink {
 public:
     Mp4Sink(const MediaFoundation& media, const std::filesystem::path& path, int width, int height,
@@ -272,8 +281,10 @@ public:
         check(media_.create_attributes(attributes.put(), 1), "MFCreateAttributes");
         check(attributes->SetUINT32(MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, hardware ? TRUE : FALSE),
               "Media Foundation encoder selection");
-        check(media_.create_sink_writer(path.c_str(), nullptr, attributes.get(), writer_.put()),
-              "Media Foundation open MP4");
+        check(media_.create_file(MF_ACCESSMODE_WRITE, MF_OPENMODE_DELETE_IF_EXIST, MF_FILEFLAGS_NONE,
+                                 path.c_str(), file_.stream.put()), "Media Foundation open MP4");
+        check(media_.create_sink_writer(path.c_str(), file_.stream.get(), attributes.get(), writer_.put()),
+              "Media Foundation create MP4 writer");
         configure_video(width, height, fps);
         if (audio) {
             configure_audio();
@@ -295,6 +306,7 @@ public:
 
 private:
     const MediaFoundation& media_;
+    Mp4File file_; // Close the stream after releasing the writer, including on a failed encoder initialization.
     ComPtr<IMFSinkWriter> writer_;
     DWORD video_ = 0;
     DWORD audio_ = 0;

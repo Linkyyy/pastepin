@@ -12,7 +12,7 @@
 
 namespace pastepin {
 
-inline constexpr std::array editor_tool_widths{28, 28, 28, 28, 28, 28, 28, 28, 28, 72, 58, 58, 58, 28};
+inline constexpr std::array editor_tool_widths{30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30};
 
 struct EditorDisplay {
     Rect bounds;
@@ -21,7 +21,10 @@ struct EditorDisplay {
 
 struct EditorToolbar {
     Rect bounds;
+    Rect main;
+    Rect options;
     std::vector<Rect> buttons;
+    std::vector<Rect> option_buttons;
     float scale = 1.0f;
 };
 
@@ -51,59 +54,80 @@ struct Candidate {
     int margin;
 };
 
-inline std::optional<Candidate> pack(EditorDisplay display, std::span<const int> widths) {
+inline std::optional<Candidate> pack(EditorDisplay display, std::span<const int> widths,
+                                     std::span<const int> option_widths)
+{
     const auto monitor = display.bounds;
     if (monitor.empty() || widths.empty()) return std::nullopt;
 
-    // Keep buttons at the display's scale when wrapping can make them all visible.
     for (float scale = editor_scale(display.dpi); scale >= 0.25f; scale *= 0.85f) {
         const int margin = editor_pixels(8, scale);
         const int padding = std::max(1, editor_pixels(4, scale));
         const int row_height = std::max(1, editor_pixels(28, scale));
         const int available = monitor.width - 2 * (margin + padding);
-        if (editor_pixels(*std::max_element(widths.begin(), widths.end()), scale) > available)
-            continue;
-
-        EditorToolbar layout{{}, {}, scale};
-        int row_width = 0;
-        int max_row_width = 0;
-        int y = padding;
-        for (const int width_dip : widths) {
-            const int width = editor_pixels(width_dip, scale);
-            if (row_width + width > available) {
-                y += row_height;
-                row_width = 0;
+        const auto make_bar = [&](std::span<const int> sizes, std::vector<Rect>& buttons) {
+            if (sizes.empty()) return Rect{};
+            int row_width = 0;
+            int max_width = 0;
+            int y = padding;
+            for (int size : sizes) {
+                const int width = editor_pixels(size, scale);
+                if (width > available) return Rect{};
+                if (row_width + width > available) {
+                    y += row_height;
+                    row_width = 0;
+                }
+                buttons.push_back({padding + row_width, y, width, row_height});
+                row_width += width;
+                max_width = std::max(max_width, row_width);
             }
-            layout.buttons.push_back({padding + row_width, y, width, row_height});
-            row_width += width;
-            max_row_width = std::max(max_row_width, row_width);
-        }
-
-        layout.bounds = {0, 0, max_row_width + 2 * padding, y + row_height + padding};
+            return Rect{0, 0, max_width + 2 * padding, y + row_height + padding};
+        };
+        EditorToolbar layout;
+        layout.scale = scale;
+        layout.main = make_bar(widths, layout.buttons);
+        layout.options = make_bar(option_widths, layout.option_buttons);
+        if (layout.main.empty() || (!option_widths.empty() && layout.options.empty())) continue;
+        const int width = std::max(layout.main.width, layout.options.width);
+        const auto align_bar = [width](Rect& bar, std::vector<Rect>& buttons, int y) {
+            if (bar.empty()) return;
+            bar.x = (width - bar.width) / 2;
+            bar.y = y;
+            for (auto& button : buttons) {
+                button.x += bar.x;
+                button.y += bar.y;
+            }
+        };
+        align_bar(layout.main, layout.buttons, 0);
+        align_bar(layout.options, layout.option_buttons, layout.main.height + editor_pixels(4, scale));
+        layout.bounds = {0, 0, width, std::max(layout.main.height, layout.options.bottom())};
         if (layout.bounds.height + 2 * margin <= monitor.height)
             return Candidate{std::move(layout), monitor, margin};
     }
     return std::nullopt;
 }
 
-inline EditorToolbar position(Candidate candidate, int x, int y) {
-    candidate.toolbar.bounds.x = x;
-    candidate.toolbar.bounds.y = y;
-    for (auto& button : candidate.toolbar.buttons) {
-        button.x += x;
-        button.y += y;
-    }
-    return std::move(candidate.toolbar);
+inline EditorToolbar position(Candidate candidate, int x, int y)
+{
+    auto& layout = candidate.toolbar;
+    const auto move = [&](Rect& rect) { rect.x += x; rect.y += y; };
+    move(layout.bounds);
+    move(layout.main);
+    if (!layout.options.empty()) move(layout.options);
+    for (auto& button : layout.buttons) move(button);
+    for (auto& button : layout.option_buttons) move(button);
+    return std::move(layout);
 }
 
 } // namespace editor_layout_detail
 
 inline EditorToolbar place_editor_toolbar(Rect selected, std::span<const EditorDisplay> displays,
-                                          std::span<const int> widths) {
+                                          std::span<const int> widths,
+                                          std::span<const int> options = {}) {
     using namespace editor_layout_detail;
     std::vector<Candidate> candidates;
     for (auto display : displays) {
-        if (auto fit = pack(display, widths))
+        if (auto fit = pack(display, widths, options))
             candidates.push_back(std::move(*fit));
     }
 
@@ -147,6 +171,17 @@ inline EditorToolbar place_editor_toolbar(Rect selected, std::span<const EditorD
 
     if (auto below = align(true)) return std::move(*below);
     if (auto above = align(false)) return std::move(*above);
+    for (const auto& c : candidates) {
+        const int y = std::clamp(selected.y + (selected.height - c.toolbar.bounds.height) / 2,
+            c.display.y + c.margin, c.display.bottom() - c.toolbar.bounds.height - c.margin);
+        if (y >= selected.bottom() || y + c.toolbar.bounds.height <= selected.y) continue;
+        const int right = std::max(selected.right() + c.margin, c.display.x + c.margin);
+        if (right + c.toolbar.bounds.width <= c.display.right() - c.margin && right - selected.right() <= 2 * c.margin)
+            return position(c, right, y);
+        const int left = std::min(selected.x - c.margin, c.display.right() - c.margin) - c.toolbar.bounds.width;
+        if (left >= c.display.x + c.margin && selected.x - (left + c.toolbar.bounds.width) <= 2 * c.margin)
+            return position(c, left, y);
+    }
     if (candidates.empty()) return {};
 
     const auto overlap = [&](const Candidate& c) {

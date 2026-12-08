@@ -84,6 +84,24 @@ void toolbar_placement()
                 "wrapped toolbar contains every button");
 }
 
+void option_bar_placement()
+{
+    using pastepin::EditorDisplay;
+    using pastepin::Rect;
+    const std::array widths{36, 26, 26, 26, 26, 26, 24, 24, 24, 24, 24, 56, 49};
+    const std::array standard{EditorDisplay{{0, 0, 1180, 800}, 96}};
+    auto layout = pastepin::place_editor_toolbar({160, 160, 600, 350}, standard, pastepin::editor_tool_widths, widths);
+    require(layout.main.y > 510 && layout.options.y > layout.main.bottom(), "options stay below the icon bar");
+    require(layout.option_buttons.size() == widths.size(), "every option is clickable");
+
+    const std::array narrow{EditorDisplay{{-380, 0, 380, 800}, 240}};
+    layout = pastepin::place_editor_toolbar(narrow[0].bounds, narrow, pastepin::editor_tool_widths, widths);
+    require(pastepin::intersect(narrow[0].bounds, layout.bounds) == layout.bounds, "two toolbars fit at high DPI");
+    require(layout.options.y > layout.main.bottom(), "wrapped options stay on a separate bar");
+    for (Rect button : layout.option_buttons)
+        require(pastepin::intersect(layout.options, button) == button, "no option is clipped");
+}
+
 void fixed_header_and_undo()
 {
     ScrollStitcher capture(width, height, viewport(0));
@@ -134,6 +152,8 @@ int main()
         std::cout << "PASS  Physical selection across monitors\n";
         toolbar_placement();
         std::cout << "PASS  Toolbar docking and high-DPI wrapping\n";
+        option_bar_placement();
+        std::cout << "PASS  Separate option row and wrapped controls\n";
         fixed_header_and_undo();
         std::cout << "PASS  Fixed header stitching and undo\n";
         no_change_and_failed_match();

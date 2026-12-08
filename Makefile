@@ -8,7 +8,7 @@ WIN_FLAGS = -std=c++20 -O2 -flto -DUNICODE -D_UNICODE -D_WIN32_WINNT=0x0a00 \
             -Wall -Wextra -ffunction-sections -fdata-sections -finput-charset=UTF-8
 WIN_LIBS = -luser32 -lgdi32 -lgdiplus -ldwmapi -lshcore -lcomctl32 -lcomdlg32 -limm32 \
            -lshell32 -lole32 -loleaut32 -lwindowscodecs -lmfuuid -luuid
-SOURCES = main settings selector capture output editor scroll record encoder
+SOURCES = main settings selector capture output editor scroll record encoder pin
 OBJECTS = $(addprefix $(BUILD_DIR)/,$(addsuffix .o,$(SOURCES)))
 
 .PHONY: all check

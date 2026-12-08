@@ -3,10 +3,10 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Pastepin 是 Windows 11 的本地截图与录屏工具，支持取色、长截图和标注，提供免安装版与精简版。">
+  <meta name="description" content="Pastepin 是 Windows 11 的本地截图与录屏工具，支持屏幕取色、标注、滚动长截图和桌面贴图，提供免安装版与精简版。">
   <meta name="theme-color" content="#f8f9f4">
   <meta property="og:title" content="Pastepin · Windows 11 截图与录屏">
-  <meta property="og:description" content="从系统托盘开启截图、取色、长图和录屏。">
+  <meta property="og:description" content="框选后直接标注、钉到桌面、拼接长图或录屏。">
   <title>Pastepin · Windows 11 截图与录屏</title>
   <link rel="icon" href="/assets/pastepin.png" type="image/png">
   <link rel="stylesheet" href="/assets/site.css">
@@ -29,7 +29,7 @@
       <div class="hero-copy">
         <p class="platform"><span class="status-dot" aria-hidden="true"></span> 为 Windows 11 打造</p>
         <h1 id="intro-title">屏幕所见，<br><em>随手留下。</em></h1>
-        <p class="hero-lede">框选一次，就地标注、长截图或录屏。<br>按住 Ctrl，查看指向的原始像素颜色。</p>
+        <p class="hero-lede">框选一次，即可标注、桌面贴图、长截图或录屏。<br>按住 Ctrl，查看指向的原始像素颜色。</p>
         <div class="hero-actions">
           <a class="button button-primary" href="#download">
             <span class="icon icon-download" aria-hidden="true"></span> 选择下载版本
@@ -47,37 +47,16 @@
           </div>
           <div class="demo-visual">
             <div class="demo-layer preview-region">
-              <img class="editor-screenshot" src="/assets/editor-in-use.png" alt="Pastepin 截图编辑界面，选区内标有椭圆，选区下方的工具栏提供标注、长截图和录屏" fetchpriority="high">
+              <img class="editor-screenshot" src="/assets/editor-in-use.png" alt="Pastepin 实际截图界面，选区下方是图标工具栏和线宽、颜色选项栏" width="866" height="536" fetchpriority="high">
             </div>
-            <div class="sample-window" aria-hidden="true">
-              <div class="sample-titlebar">
-                <div class="sample-caption"><span class="sample-file"></span> 团队手记</div>
-                <div class="sample-window-actions"><span>−</span><span>□</span><span>×</span></div>
-              </div>
-              <div class="sample-document">
-                <p class="sample-eyebrow">周五 · 场地筹备</p>
-                <p class="sample-heading">春日市集布置清单</p>
-                <div class="sample-checklist">
-                  <div><span class="sample-checkbox"></span><span class="sample-item">确认展位与电源</span><span class="sample-tag">已完成</span></div>
-                  <div><span class="sample-checkbox pending"></span><span class="sample-item">打印入口指引</span><span class="sample-tag pending">待处理</span></div>
-                  <div><span class="sample-checkbox pending"></span><span class="sample-item">核对志愿者名单</span><span class="sample-tag pending">待处理</span></div>
-                </div>
-              </div>
+            <div class="demo-layer preview-color">
+              <img class="editor-screenshot" src="/assets/editor-color.png" alt="按住 Ctrl，鼠标旁显示原始屏幕像素的色块和 HEX 色值" width="866" height="536" loading="lazy">
             </div>
-            <div class="demo-layer preview-color" aria-hidden="true">
-              <div class="sample-panel"><span class="sample-color"></span><div><strong>#2867E4</strong><span>HEX · 原始像素</span></div></div>
+            <div class="demo-layer preview-scroll">
+              <img class="editor-screenshot" src="/assets/editor-scroll.png" alt="在同一个选区里预览滚动长图，选项栏提供继续采集、撤销和保存" width="866" height="536" loading="lazy">
             </div>
-            <div class="demo-layer preview-scroll" aria-hidden="true">
-              <div class="page-stack">
-                <div class="page-roof"><span></span><span></span>春日市集布置清单</div>
-                <div class="page-slice"><span>确认展位与电源</span><span>打印入口指引</span></div>
-                <div class="page-seam"><span>重叠区域</span></div>
-                <div class="page-slice"><span>核对志愿者名单</span><span>交接钥匙及物料</span></div>
-              </div>
-            </div>
-            <div class="demo-layer preview-record" aria-hidden="true">
-              <div class="record-outline"></div>
-              <div class="record-toolbar"><span class="record-dot"></span><strong>00:12</strong><span class="toolbar-divider"></span><span>MP4 · 30 FPS</span></div>
+            <div class="demo-layer preview-record">
+              <img class="editor-screenshot" src="/assets/editor-record.png" alt="同一个选区下方的录屏选项栏，带有系统声音、麦克风和开始录制图标" width="866" height="536" loading="lazy">
             </div>
           </div>
         </div>
@@ -98,8 +77,8 @@
       <div class="feature-grid">
         <article class="feature">
           <span class="feature-icon mint"><span class="icon icon-region" aria-hidden="true"></span></span>
-          <h3>截图与标注</h3>
-          <p>截取区域、窗口或显示器。用跟随选区的工具栏圈画、加文字或打马赛克。</p>
+          <h3>标注与桌面贴图</h3>
+          <p>用图标工具栏选线宽、颜色或马赛克模式。标注可再次编辑，截图可钉在桌面上。</p>
         </article>
         <article class="feature">
           <span class="feature-icon lilac"><span class="icon icon-color" aria-hidden="true"></span></span>
@@ -109,12 +88,12 @@
         <article class="feature">
           <span class="feature-icon peach"><span class="icon icon-scroll" aria-hidden="true"></span></span>
           <h3>滚动长截图</h3>
-          <p>手动滚动，自动拼接画面。确认预览后导出 PNG。</p>
+          <p>在选区内滚动，自动拼接画面。原地预览、撤销或导出 PNG。</p>
         </article>
         <article class="feature">
           <span class="feature-icon blue"><span class="icon icon-record" aria-hidden="true"></span></span>
           <h3>视频录制</h3>
-          <p>可独立开启系统声音与麦克风，支持暂停并保存为 H.264 MP4。</p>
+          <p>在当前选区开始录制，独立开启系统声音与麦克风。支持暂停和 H.264 MP4 导出。</p>
         </article>
       </div>
     </section>
@@ -122,7 +101,7 @@
     <section class="downloads" id="download" aria-labelledby="download-title">
       <div class="section-title">
         <h2 id="download-title">下载 Pastepin</h2>
-        <p>v0.2.1 · 适用于 Windows 11 x64，无需安装 .NET。</p>
+        <p>v0.3.0 · 适用于 Windows 11 x64，无需安装 .NET。</p>
       </div>
 
       <div class="edition-grid">
@@ -133,10 +112,10 @@
               <h3>免安装版</h3>
               <p class="edition-format">单文件 EXE</p>
             </div>
-            <p class="edition-size" data-download-size="portable">约 1.2 MiB</p>
+            <p class="edition-size" data-download-size="portable">约 1.3 MiB</p>
           </div>
-          <p class="edition-description">下载后双击 <code>Pastepin-0.2.1-win-x64.exe</code> 即可启动。</p>
-          <a class="button button-primary" href="/downloads/Pastepin-0.2.1-win-x64.exe" download>
+          <p class="edition-description">下载后双击 <code>Pastepin-0.3.0-win-x64.exe</code> 即可启动。</p>
+          <a class="button button-primary" href="/downloads/Pastepin-0.3.0-win-x64.exe" download>
             <span class="icon icon-download" aria-hidden="true"></span> 下载免安装版
           </a>
         </article>
@@ -148,18 +127,18 @@
               <h3>精简版</h3>
               <p class="edition-format">ZIP 压缩包</p>
             </div>
-            <p class="edition-size" data-download-size="lite">约 515 KiB</p>
+            <p class="edition-size" data-download-size="lite">约 545 KiB</p>
           </div>
-          <p class="edition-description">包含同一个应用。解压后双击其中的 <code>Pastepin-0.2.1-win-x64.exe</code> 即可启动。</p>
-          <a class="button button-secondary" href="/downloads/Pastepin-0.2.1-win-x64-lite.zip" download>
+          <p class="edition-description">包含同一个应用。解压后双击其中的 <code>Pastepin-0.3.0-win-x64.exe</code> 即可启动。</p>
+          <a class="button button-secondary" href="/downloads/Pastepin-0.3.0-win-x64-lite.zip" download>
             <span class="icon icon-download" aria-hidden="true"></span> 下载精简版
           </a>
         </article>
       </div>
 
       <div class="launch-note" id="setup">
-        <p>启动后按 <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>F1</kbd> 并拖选。先点标注工具再在选区内绘制，或直接使用同一选区开始长截图、录屏。</p>
-        <p>按住 <kbd>Ctrl</kbd> 查看原始像素颜色。按 <kbd>Ctrl</kbd> + <kbd>C</kbd> 复制截图，或按 <kbd>Ctrl</kbd> + <kbd>S</kbd> 保存。下方空间不足时，工具栏会移到上方或贴近选区边缘。</p>
+        <p>启动后按 <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>F1</kbd> 并拖选。先点图标再在选区内绘制。点选择图标可重新编辑标注，点图钉可固定一张能拖动的置顶图片。</p>
+        <p>按住 <kbd>Ctrl</kbd> 查看原始像素颜色。按 <kbd>Ctrl</kbd> + <kbd>C</kbd> 复制截图，或按 <kbd>Ctrl</kbd> + <kbd>S</kbd> 保存。鼠标停在图标上可以查看工具名称。</p>
       </div>
     </section>
 

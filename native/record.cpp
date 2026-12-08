@@ -1,10 +1,12 @@
 #include "pastepin.hpp"
 #include "encoder.hpp"
+#include "recording_job.hpp"
 #include "toolbar.hpp"
 
 #include <commdlg.h>
 #include <objbase.h>
 #include <shellapi.h>
+#include <shlobj.h>
 
 #include <atomic>
 #include <chrono>
@@ -28,8 +30,6 @@ constexpr int toolbar_width = 320;
 constexpr int toolbar_height = 112;
 constexpr int saved_height = 166;
 constexpr wchar_t controls_class[] = L"PastepinRecordingControls";
-constexpr UINT worker_started = WM_APP + 1;
-constexpr UINT worker_done = WM_APP + 2;
 constexpr UINT_PTR refresh_timer = 1;
 constexpr int system_audio_id = 101;
 constexpr int microphone_id = 102;
@@ -116,16 +116,21 @@ bool ask_options(HINSTANCE instance, Options& options) {
     return result == IDOK;
 }
 
-std::filesystem::path ask_output() {
-    wchar_t filename[32768]{};
+std::wstring recording_name() {
     SYSTEMTIME date{};
     GetLocalTime(&date);
-    std::swprintf(filename, std::size(filename), L"Pastepin-%04d%02d%02d-%02d%02d%02d.mp4",
-        date.wYear, date.wMonth, date.wDay, date.wHour, date.wMinute, date.wSecond);
+    wchar_t name[64]{};
+    std::swprintf(name, std::size(name), L"Pastepin-%04d%02d%02d-%02d%02d%02d-%03d.mp4",
+        date.wYear, date.wMonth, date.wDay, date.wHour, date.wMinute, date.wSecond, date.wMilliseconds);
+    return name;
+}
 
+std::filesystem::path ask_output(HWND owner) {
+    wchar_t filename[32768]{};
+    lstrcpynW(filename, recording_name().c_str(), static_cast<int>(std::size(filename)));
     OPENFILENAMEW choice{};
     choice.lStructSize = sizeof(choice);
-    choice.hwndOwner = GetActiveWindow();
+    choice.hwndOwner = owner;
     choice.lpstrTitle = L"保存录制视频";
     choice.lpstrFilter = L"MP4 视频 (*.mp4)\0*.mp4\0";
     choice.lpstrFile = filename;
@@ -207,126 +212,20 @@ struct Recording {
     UINT font_dpi = 0;
     Stage stage = Stage::Countdown;
     Clock::time_point countdown_end = Clock::now() + std::chrono::seconds(3);
-    std::atomic<bool> paused{false};
-    std::atomic<std::int64_t> elapsed_ms{0};
-    std::filesystem::path saved_path;
-    std::wstring warning;
-    std::wstring error;
-    std::jthread worker;
+    std::optional<RecordingJob> job;
+    RecordingResult outcome;
 
     Recording(HINSTANCE instance, Options options, Rect bounds, HWND target, std::filesystem::path output, bool replace)
         : instance(instance), options(options), bounds(bounds), target(target), output(std::move(output)),
           replace(replace) {}
 
-    void run_recording(std::stop_token stop) {
-        ComApartment com;
-        PendingFile pending(output.parent_path());
-        double scale = std::min({1.0, 1920.0 / bounds.width, 1080.0 / bounds.height});
-        int width = std::max(64, static_cast<int>(bounds.width * scale) & ~1);
-        int height = std::max(64, static_cast<int>(bounds.height * scale) & ~1);
-        {
-            RecordingEncoder encoder(pending.path, width, height, frames_per_second, options.system_audio, options.microphone);
-            if (!capture_frames(encoder, stop)) {
-                return;
-            }
-            encoder.finish();
-        }
-        pending.complete = true;
-        DWORD flags = replace ? MOVEFILE_REPLACE_EXISTING : 0;
-        if (MoveFileExW(pending.path.c_str(), output.c_str(), flags)) {
-            saved_path = output;
-            return;
-        }
-        saved_path = pending.path;
-        if (!warning.empty()) {
-            warning += L" ";
-        }
-        warning += L"无法移至所选位置。请使用下方路径。";
-    }
-
-    bool capture_frames(RecordingEncoder& encoder, std::stop_token stop) {
-        const auto frame_period = std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(1.0 / frames_per_second));
-        Clock::duration active_time{};
-        auto segment_start = Clock::now();
-        auto next_frame = segment_start;
-        bool have_frame = false;
-        bool paused_here = false;
-        while (!stop.stop_requested()) {
-            auto now = Clock::now();
-            bool requested_pause = paused.load();
-            if (requested_pause != paused_here) {
-                paused_here = requested_pause;
-                if (paused_here) {
-                    active_time += now - segment_start;
-                    encoder.pause();
-                    elapsed_ms = std::chrono::duration_cast<milliseconds>(active_time).count();
-                } else {
-                    encoder.resume();
-                    segment_start = Clock::now();
-                    next_frame = segment_start;
-                }
-            }
-            if (paused_here) {
-                std::this_thread::sleep_for(milliseconds(15));
-                continue;
-            }
-            if (now < next_frame) {
-                std::this_thread::sleep_until(next_frame);
-                continue;
-            }
-
-            Image frame;
-            try {
-                frame = target ? capture_window(target) : capture_rect(bounds);
-                if (frame.empty()) {
-                    throw std::runtime_error("没有取得录制画面。");
-                }
-            } catch (const std::exception& failure) {
-                if (!have_frame) {
-                    throw;
-                }
-                warning = L"采集已中断。中断前录制的视频已保存。 " + wide_error(failure.what());
-                break;
-            }
-            encoder.write_frame(frame);
-            auto after_frame = Clock::now();
-            if (!have_frame) {
-                have_frame = true;
-                segment_start = after_frame;
-                PostMessageW(panel, worker_started, 0, 0);
-            }
-            elapsed_ms = std::chrono::duration_cast<milliseconds>(active_time + after_frame - segment_start).count();
-
-            // Drop missed intervals after a stall to avoid capture bursts.
-            next_frame += frame_period;
-            if (next_frame + frame_period < after_frame) {
-                next_frame = after_frame;
-            }
-        }
-        if (have_frame && !paused_here) {
-            elapsed_ms = std::chrono::duration_cast<milliseconds>(active_time + Clock::now() - segment_start).count();
-        }
-        return have_frame;
-    }
-
     void start_worker() {
+        stage = Stage::Starting;
+        SetWindowTextW(status, L"正在启动录制…");
         try {
-            stage = Stage::Starting;
-            SetWindowTextW(status, L"正在启动录制…");
-            worker = std::jthread([this](std::stop_token stop) {
-                try {
-                    if (!stop.stop_requested()) {
-                        run_recording(stop);
-                    }
-                } catch (const std::exception& failure) {
-                    error = wide_error(failure.what());
-                } catch (...) {
-                    error = L"录制失败。";
-                }
-                PostMessageW(panel, worker_done, 0, 0);
-            });
+            job.emplace(RecordingRequest{bounds, target, output, replace, options.system_audio, options.microphone});
         } catch (const std::exception& failure) {
-            error = wide_error(failure.what());
+            outcome.error = wide_error(failure.what());
             finish();
         }
     }
@@ -343,7 +242,7 @@ struct Recording {
         SetWindowTextW(status, L"正在保存视频…");
         EnableWindow(stop_button, FALSE);
         EnableWindow(pause_button, FALSE);
-        worker.request_stop();
+        job->stop();
     }
 
     void toggle_pause() {
@@ -351,7 +250,7 @@ struct Recording {
             return;
         }
         bool pause = stage == Stage::Recording;
-        paused = pause;
+        job->pause(pause);
         stage = pause ? Stage::Paused : Stage::Recording;
         SetWindowTextW(pause_button, pause ? L"继续" : L"暂停");
         SetWindowTextW(status, pause ? L"录制已暂停" : L"正在录制");
@@ -359,7 +258,7 @@ struct Recording {
 
     void refresh_clock() {
         wchar_t text[32]{};
-        auto seconds = elapsed_ms.load() / 1000;
+        auto seconds = job ? std::chrono::duration_cast<std::chrono::seconds>(job->elapsed()).count() : 0;
         std::swprintf(text, std::size(text), L"%02lld:%02lld:%02lld",
             static_cast<long long>(seconds / 3600),
             static_cast<long long>(seconds / 60 % 60),
@@ -376,7 +275,12 @@ struct Recording {
                 auto text = L"将在 " + std::to_wstring(left) + L" 秒后开始录制";
                 SetWindowTextW(status, text.c_str());
             }
-        } else {
+        } else if (job) {
+            if (job->done()) {
+                finish();
+                return;
+            }
+            if (job->started()) on_started();
             refresh_clock();
         }
     }
@@ -392,12 +296,14 @@ struct Recording {
     }
 
     void finish() {
-        if (worker.joinable()) {
-            worker.join();
+        if (job) {
+            refresh_clock();
+            outcome = job->finish();
+            job.reset();
         }
         KillTimer(panel, refresh_timer);
-        if (saved_path.empty()) {
-            auto failure = std::move(error);
+        if (outcome.saved_path.empty()) {
+            auto failure = std::move(outcome.error);
             DestroyWindow(panel);
             if (!failure.empty()) {
                 MessageBoxW(nullptr, failure.c_str(), L"录制失败", MB_OK | MB_ICONERROR);
@@ -405,26 +311,23 @@ struct Recording {
             return;
         }
 
-        refresh_clock();
         stage = Stage::Saved;
         SetWindowTextW(status, L"视频已保存");
-        SetWindowTextW(saved_path_edit, saved_path.c_str());
-        SetWindowTextW(warning_label, warning.c_str());
+        SetWindowTextW(saved_path_edit, outcome.saved_path.c_str());
+        SetWindowTextW(warning_label, outcome.warning.c_str());
         SetWindowTextW(stop_button, L"关闭");
         EnableWindow(stop_button, TRUE);
         ShowWindow(pause_button, SW_HIDE);
         ShowWindow(open_folder_button, SW_SHOW);
         ShowWindow(saved_path_edit, SW_SHOW);
-        ShowWindow(warning_label, warning.empty() ? SW_HIDE : SW_SHOW);
+        ShowWindow(warning_label, outcome.warning.empty() ? SW_HIDE : SW_SHOW);
         place_outside_region(panel, bounds, toolbar_width, saved_height);
         resize_controls(GetDpiForWindow(panel));
     }
 
     void open_folder() {
-        auto folder = saved_path.parent_path();
-        HWND owner = panel;
-        if (reinterpret_cast<INT_PTR>(ShellExecuteW(owner, L"open", folder.c_str(), nullptr, nullptr, SW_SHOWNORMAL)) <= 32) {
-            MessageBoxW(owner, L"无法打开保存文件夹。", L"Pastepin", MB_OK | MB_ICONERROR);
+        if (!open_recording_folder(panel, outcome.saved_path)) {
+            MessageBoxW(panel, L"无法打开保存文件夹。", L"Pastepin", MB_OK | MB_ICONERROR);
         }
     }
 
@@ -508,12 +411,6 @@ struct Recording {
         case WM_CLOSE:
             request_stop();
             return 0;
-        case worker_started:
-            on_started();
-            return 0;
-        case worker_done:
-            finish();
-            return 0;
         case WM_NCDESTROY: {
             HWND destroyed = panel;
             auto result = DefWindowProcW(destroyed, message, wparam, lparam);
@@ -567,9 +464,10 @@ struct Recording {
     }
 
     void shutdown() {
-        if (worker.joinable()) {
-            worker.request_stop();
-            worker.join();
+        if (job) {
+            job->stop();
+            outcome = job->finish();
+            job.reset();
         }
         if (panel) {
             DestroyWindow(panel);
@@ -585,7 +483,7 @@ struct SelectionScope {
     ~SelectionScope() { selecting = false; }
 };
 
-void start_recording(HINSTANCE instance, CaptureTarget type, std::optional<Rect> selected_region) {
+void start_recording(HINSTANCE instance, CaptureTarget type) {
     if (selecting) {
         return;
     }
@@ -598,19 +496,19 @@ void start_recording(HINSTANCE instance, CaptureTarget type, std::optional<Rect>
         active->shutdown();
         active.reset();
     }
-    Rect bounds = selected_region ? *selected_region : (type == CaptureTarget::Display ? display_at_cursor() : Rect{});
+    Rect bounds = type == CaptureTarget::Display ? display_at_cursor() : Rect{};
     Options options{type};
     if (!ask_options(instance, options)) {
         return;
     }
-    std::filesystem::path output = ask_output();
+    std::filesystem::path output = choose_recording_path(GetActiveWindow());
     if (output.empty()) {
         return;
     }
     bool replace = GetFileAttributesW(output.c_str()) != INVALID_FILE_ATTRIBUTES;
 
     HWND target = nullptr;
-    if (type == CaptureTarget::Region && !selected_region) {
+    if (type == CaptureTarget::Region) {
         auto region = select_region(instance);
         if (!region) {
             return;
@@ -633,12 +531,140 @@ void start_recording(HINSTANCE instance, CaptureTarget type, std::optional<Rect>
 
 } // namespace
 
-void record(HINSTANCE instance, CaptureTarget type) {
-    start_recording(instance, type, std::nullopt);
+RecordingJob::RecordingJob(RecordingRequest request) : request_(std::move(request)) {
+    worker_ = std::jthread([this](std::stop_token stop) {
+        try {
+            if (!stop.stop_requested()) run(stop);
+        } catch (const std::exception& failure) {
+            result_.error = wide_error(failure.what());
+        } catch (...) {
+            result_.error = L"录制失败。";
+        }
+        done_ = true;
+    });
 }
 
-void record_region(HINSTANCE instance, Rect area) {
-    start_recording(instance, CaptureTarget::Region, area);
+RecordingResult RecordingJob::finish() {
+    if (worker_.joinable()) worker_.join();
+    return std::move(result_);
+}
+
+void RecordingJob::run(std::stop_token stop) {
+    const auto& [bounds, target, output, replace, system_audio, microphone] = request_;
+    ComApartment com;
+    (void)target;
+    PendingFile pending(output.parent_path());
+    double scale = std::min({1.0, 1920.0 / bounds.width, 1080.0 / bounds.height});
+    int width = std::max(64, static_cast<int>(bounds.width * scale) & ~1);
+    int height = std::max(64, static_cast<int>(bounds.height * scale) & ~1);
+    {
+        RecordingEncoder encoder(pending.path, width, height, frames_per_second, system_audio, microphone);
+        if (!capture_frames(encoder, stop)) {
+            return;
+        }
+        encoder.finish();
+    }
+    pending.complete = true;
+    DWORD flags = replace ? MOVEFILE_REPLACE_EXISTING : 0;
+    if (MoveFileExW(pending.path.c_str(), output.c_str(), flags)) {
+        result_.saved_path = output;
+        return;
+    }
+    result_.saved_path = pending.path;
+    if (!result_.warning.empty()) {
+        result_.warning += L" ";
+    }
+    result_.warning += L"无法移至所选位置。请使用下方路径。";
+}
+
+bool RecordingJob::capture_frames(RecordingEncoder& encoder, std::stop_token stop) {
+    const auto& bounds = request_.bounds;
+    auto target = request_.target;
+    const auto frame_period = std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(1.0 / frames_per_second));
+    Clock::duration active_time{};
+    auto segment_start = Clock::now();
+    auto next_frame = segment_start;
+    bool have_frame = false;
+    bool paused_here = false;
+    while (!stop.stop_requested()) {
+        auto now = Clock::now();
+        bool requested_pause = paused_.load();
+        if (requested_pause != paused_here) {
+            paused_here = requested_pause;
+            if (paused_here) {
+                active_time += now - segment_start;
+                encoder.pause();
+                elapsed_ms_ = std::chrono::duration_cast<milliseconds>(active_time).count();
+            } else {
+                encoder.resume();
+                segment_start = Clock::now();
+                next_frame = segment_start;
+            }
+        }
+        if (paused_here) {
+            std::this_thread::sleep_for(milliseconds(15));
+            continue;
+        }
+        if (now < next_frame) {
+            std::this_thread::sleep_until(next_frame);
+            continue;
+        }
+
+        Image frame;
+        try {
+            frame = target ? capture_window(target) : capture_rect(bounds);
+            if (frame.empty()) {
+                throw std::runtime_error("没有取得录制画面。");
+            }
+        } catch (const std::exception& failure) {
+            if (!have_frame) {
+                throw;
+            }
+            result_.warning = L"采集已中断。中断前录制的视频已保存。 " + wide_error(failure.what());
+            break;
+        }
+        encoder.write_frame(frame);
+        auto after_frame = Clock::now();
+        if (!have_frame) {
+            have_frame = true;
+            segment_start = after_frame;
+            started_ = true;
+        }
+        elapsed_ms_ = std::chrono::duration_cast<milliseconds>(active_time + after_frame - segment_start).count();
+
+        // Drop missed intervals after a stall to avoid capture bursts.
+        next_frame += frame_period;
+        if (next_frame + frame_period < after_frame) {
+            next_frame = after_frame;
+        }
+    }
+    if (have_frame && !paused_here) {
+        elapsed_ms_ = std::chrono::duration_cast<milliseconds>(active_time + Clock::now() - segment_start).count();
+    }
+    return have_frame;
+}
+
+bool recording_in_progress() {
+    return active && active->panel && active->stage != Stage::Saved;
+}
+
+std::filesystem::path default_recording_path() {
+    PWSTR raw = nullptr;
+    if (FAILED(SHGetKnownFolderPath(FOLDERID_Videos, KF_FLAG_CREATE, nullptr, &raw))) return {};
+    std::unique_ptr<wchar_t, decltype(&CoTaskMemFree)> folder(raw, CoTaskMemFree);
+    return std::filesystem::path(folder.get()) / recording_name();
+}
+
+std::filesystem::path choose_recording_path(HWND owner) { return ask_output(owner); }
+
+bool open_recording_folder(HWND owner, const std::filesystem::path& file) {
+    const auto folder = file.parent_path();
+    return reinterpret_cast<INT_PTR>(
+        ShellExecuteW(owner, L"open", folder.c_str(), nullptr, nullptr, SW_SHOWNORMAL)) > 32;
+}
+
+void record(HINSTANCE instance, CaptureTarget type) {
+    start_recording(instance, type);
 }
 
 void stop_recording() {
@@ -646,12 +672,12 @@ void stop_recording() {
     if (!ending) {
         return;
     }
-    bool finalizing = ending->worker.joinable();
+    bool finalizing = ending->job.has_value();
     ending->shutdown();
-    if (finalizing && !ending->error.empty()) {
-        MessageBoxW(nullptr, ending->error.c_str(), L"录制失败", MB_OK | MB_ICONERROR);
-    } else if (finalizing && !ending->saved_path.empty()) {
-        auto message = ending->warning.empty() ? ending->saved_path.wstring() : ending->warning + L"\n\n" + ending->saved_path.wstring();
+    if (finalizing && !ending->outcome.error.empty()) {
+        MessageBoxW(nullptr, ending->outcome.error.c_str(), L"录制失败", MB_OK | MB_ICONERROR);
+    } else if (finalizing && !ending->outcome.saved_path.empty()) {
+        auto message = ending->outcome.warning.empty() ? ending->outcome.saved_path.wstring() : ending->outcome.warning + L"\n\n" + ending->outcome.saved_path.wstring();
         MessageBoxW(nullptr, message.c_str(), L"视频已保存", MB_OK | MB_ICONINFORMATION);
     }
 }
