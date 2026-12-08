@@ -91,4 +91,13 @@ Image ScrollSession::image() const
     return stitcher_ ? Image{stitcher_->width(), stitcher_->height(), stitcher_->render()} : Image{};
 }
 
+Image ScrollSession::overview(int max_width, int max_height) const
+{
+    if (!stitcher_ || max_width < 1 || max_height < 1) return {};
+    const double scale = std::min({1.0, double(max_width) / width(), double(max_height) / height()});
+    int scaled_width = std::max(1, static_cast<int>(width() * scale));
+    int scaled_height = std::max(1, static_cast<int>(height() * scale));
+    return {scaled_width, scaled_height, stitcher_->sample_image(scaled_width, scaled_height)};
+}
+
 } // namespace pastepin

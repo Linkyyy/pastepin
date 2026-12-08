@@ -67,6 +67,31 @@ public:
         return pixels;
     }
 
+    std::vector<std::uint32_t> sample_image(int width, int height) const
+    {
+        if (width < 1 || height < 1 || width > width_ || height > height_)
+            throw std::invalid_argument("Invalid long screenshot preview size");
+
+        std::vector<std::uint32_t> pixels(static_cast<std::size_t>(width) * height);
+        std::size_t segment = 0;
+        int top = 0;
+        int bottom = static_cast<int>(segments_.front().pixels.size() / width_);
+        for (int y = 0; y < height; ++y) {
+            int source_y = static_cast<int>((2LL * y + 1) * height_ / (2LL * height));
+            while (source_y >= bottom) {
+                top = bottom;
+                ++segment;
+                bottom += static_cast<int>(segments_[segment].pixels.size() / width_);
+            }
+            const auto* row = segments_[segment].pixels.data() + static_cast<std::size_t>(source_y - top) * width_;
+            for (int x = 0; x < width; ++x) {
+                int source_x = static_cast<int>((2LL * x + 1) * width_ / (2LL * width));
+                pixels[static_cast<std::size_t>(y) * width + x] = row[source_x];
+            }
+        }
+        return pixels;
+    }
+
 private:
     struct Segment {
         std::vector<std::uint64_t> rows;

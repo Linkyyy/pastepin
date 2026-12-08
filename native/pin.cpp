@@ -1,6 +1,6 @@
 #include "pastepin.hpp"
 
-#include <windowsx.h>
+#include <shellscalingapi.h>
 
 #include <cmath>
 #include <memory>
@@ -18,18 +18,19 @@ struct Pin {
     bool owned = false;
 };
 
-RECT close_button(RECT client) {
-    constexpr int side = 24;
-    return {client.right - side - 4, 4, client.right - 4, side + 4};
-}
-
 void paint_pin(HWND window, const Pin& pin) {
     const auto& image = pin.image;
     PAINTSTRUCT paint{};
     HDC dc = BeginPaint(window, &paint);
     RECT client{};
     GetClientRect(window, &client);
-    FillRect(dc, &client, GetSysColorBrush(COLOR_WINDOW));
+    TRIVERTEX stops[]{
+        {0, 0, 0x3c00, 0x9b00, 0xff00, 0},
+        {client.right, client.bottom, 0x9400, 0x5600, 0xf800, 0}
+    };
+    GRADIENT_RECT strip{0, 1};
+    if (!GradientFill(dc, stops, 2, &strip, 1, GRADIENT_FILL_RECT_H))
+        FillRect(dc, &client, GetSysColorBrush(COLOR_HIGHLIGHT));
 
     BITMAPINFO bitmap{};
     bitmap.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
@@ -45,17 +46,6 @@ void paint_pin(HWND window, const Pin& pin) {
     StretchDIBits(dc, x_image, y_image, pin.size.x, pin.size.y, 0, 0, image.width, image.height,
         image.pixels.data(), &bitmap, DIB_RGB_COLORS, SRCCOPY);
 
-    const auto close = close_button(client);
-    SetDCBrushColor(dc, RGB(22, 32, 48));
-    FillRect(dc, &close, static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
-    SetDCPenColor(dc, RGB(255, 255, 255));
-    const auto previous = SelectObject(dc, GetStockObject(DC_PEN));
-    const int x = close.left + 12, y = close.top + 12;
-    MoveToEx(dc, x - 4, y - 4, nullptr);
-    LineTo(dc, x + 5, y + 5);
-    MoveToEx(dc, x + 4, y - 4, nullptr);
-    LineTo(dc, x - 5, y + 5);
-    SelectObject(dc, previous);
     EndPaint(window, &paint);
 }
 
@@ -72,29 +62,16 @@ LRESULT CALLBACK pin_proc(HWND window, UINT message, WPARAM wparam, LPARAM lpara
         paint_pin(window, *pin);
         return 0;
     case WM_ERASEBKGND: return 1;
-    case WM_NCHITTEST: {
-        POINT point{GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)};
-        ScreenToClient(window, &point);
-        RECT client{};
-        GetClientRect(window, &client);
-        const auto button = close_button(client);
-        return PtInRect(&button, point) ? HTCLIENT : HTCAPTION;
-    }
-    case WM_LBUTTONUP: {
-        RECT client{};
-        GetClientRect(window, &client);
-        const auto button = close_button(client);
-        if (PtInRect(&button, {GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)})) DestroyWindow(window);
+    case WM_NCHITTEST: return HTCAPTION;
+    case WM_NCLBUTTONDBLCLK:
+        DestroyWindow(window);
         return 0;
-    }
     case WM_KEYDOWN:
         if (wparam == VK_ESCAPE) {
             DestroyWindow(window);
             return 0;
         }
         break;
-    case WM_NCLBUTTONDBLCLK:
-        return 0;
     case WM_NCDESTROY:
         SetWindowLongPtrW(window, GWLP_USERDATA, 0);
         if (pin->owned) delete pin;
@@ -109,6 +86,7 @@ void pin_image(Image image, Rect anchor) {
     if (image.empty()) return;
     auto instance = GetModuleHandleW(nullptr);
     WNDCLASSW type{};
+    type.style = CS_DBLCLKS;
     type.lpfnWndProc = pin_proc;
     type.hInstance = instance;
     type.hCursor = LoadCursorW(nullptr, IDC_ARROW);
@@ -119,15 +97,18 @@ void pin_image(Image image, Rect anchor) {
     RECT screen{anchor.x, anchor.y, anchor.right(), anchor.bottom()};
     MONITORINFO monitor{};
     monitor.cbSize = sizeof(monitor);
-    if (auto chosen = MonitorFromRect(&screen, MONITOR_DEFAULTTONEAREST);
-        GetMonitorInfoW(chosen, &monitor)) screen = monitor.rcWork;
+    const auto chosen = MonitorFromRect(&screen, MONITOR_DEFAULTTONEAREST);
+    if (GetMonitorInfoW(chosen, &monitor)) screen = monitor.rcWork;
+    UINT dpi = 96, vertical = 96;
+    if (FAILED(GetDpiForMonitor(chosen, MDT_EFFECTIVE_DPI, &dpi, &vertical))) dpi = 96;
+    const int frame = 2 * std::max(2, MulDiv(3, dpi, 96));
 
-    double scale = std::min({1.0, std::max(1L, screen.right - screen.left - 2) / double(image.width),
-                                  std::max(1L, screen.bottom - screen.top - 2) / double(image.height)});
+    double scale = std::min({1.0, std::max(1L, screen.right - screen.left - frame) / double(image.width),
+                                  std::max(1L, screen.bottom - screen.top - frame) / double(image.height)});
     const Point size{std::max(1, static_cast<int>(std::lround(image.width * scale))),
                      std::max(1, static_cast<int>(std::lround(image.height * scale)))};
-    const int width = std::max(36, size.x + 2);
-    const int height = std::max(34, size.y + 2);
+    const int width = size.x + frame;
+    const int height = size.y + frame;
     int x = std::clamp(anchor.x, int(screen.left), std::max(int(screen.left), int(screen.right) - width));
     int y = std::clamp(anchor.y, int(screen.top), std::max(int(screen.top), int(screen.bottom) - height));
 

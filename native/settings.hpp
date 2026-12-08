@@ -16,6 +16,7 @@ inline constexpr int hotkey_id = 100;
 struct Shortcut {
     UINT modifiers = 0;
     UINT key = 0;
+    bool operator==(const Shortcut&) const = default;
 };
 using Shortcuts = std::array<Shortcut, tool_names.size()>;
 

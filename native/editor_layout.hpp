@@ -12,7 +12,7 @@
 
 namespace pastepin {
 
-inline constexpr std::array editor_tool_widths{30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30};
+inline constexpr std::array editor_tool_widths{30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30};
 
 struct EditorDisplay {
     Rect bounds;
@@ -195,6 +195,70 @@ inline EditorToolbar place_editor_toolbar(Rect selected, std::span<const EditorD
     return position(best, center_x(best),
         std::clamp(selected.bottom() - best.margin - height, best.display.y + best.margin,
             best.display.bottom() - best.margin - height));
+}
+
+inline Rect place_scroll_overview(Rect selected, Rect toolbar, std::span<const EditorDisplay> displays) {
+    enum class Side { Right, Left, Below, Above, Inside };
+    for (auto side : {Side::Right, Side::Left, Side::Below, Side::Above, Side::Inside}) {
+        Rect best{};
+        int best_distance = 0;
+        for (const auto& display : displays) {
+            const auto px = [scale = editor_scale(display.dpi)](int dip) { return editor_pixels(dip, scale); };
+            const int gap = px(8);
+            const Rect screen{display.bounds.x + gap, display.bounds.y + gap,
+                display.bounds.width - 2 * gap, display.bounds.height - 2 * gap};
+            if (screen.empty()) continue;
+
+            Rect space = screen;
+            if (side == Side::Right) {
+                space.x = std::max(space.x, selected.right() + gap);
+                space.width = screen.right() - space.x;
+            } else if (side == Side::Left) {
+                space.width = std::min(screen.right(), selected.x - gap) - space.x;
+            } else if (side == Side::Below) {
+                space.y = std::max(space.y, selected.bottom() + gap);
+                space.height = screen.bottom() - space.y;
+            } else if (side == Side::Above) {
+                space.height = std::min(screen.bottom(), selected.y - gap) - space.y;
+            } else {
+                space = intersect(space, selected);
+            }
+            if (space.empty()) continue;
+            if ((side == Side::Right || side == Side::Left) &&
+                (space.y >= selected.bottom() || space.bottom() <= selected.y)) continue;
+            if ((side == Side::Below || side == Side::Above) &&
+                (space.x >= selected.right() || space.right() <= selected.x)) continue;
+
+            auto occupied = intersect(space, toolbar);
+            std::array<Rect, 4> rooms{space};
+            if (!occupied.empty()) rooms = {
+                Rect{space.x, space.y, occupied.x - space.x, space.height},
+                Rect{occupied.right(), space.y, space.right() - occupied.right(), space.height},
+                Rect{space.x, space.y, space.width, occupied.y - space.y},
+                Rect{space.x, occupied.bottom(), space.width, space.bottom() - occupied.bottom()}
+            };
+            for (auto room : rooms) {
+                if (room.width < px(86) || room.height < px(72)) continue;
+                const int width = std::min(room.width, px(152));
+                const int height = std::min(room.height, px(318));
+                int x = selected.right() - width;
+                int y = selected.y;
+                if (side == Side::Right) x = selected.right() + gap;
+                if (side == Side::Left) x = selected.x - gap - width;
+                if (side == Side::Below) y = selected.bottom() + gap;
+                if (side == Side::Above) y = selected.y - gap - height;
+                const int left = std::clamp(x, room.x, room.right() - width);
+                const int top = std::clamp(y, room.y, room.bottom() - height);
+                const int distance = std::abs(left - x) + std::abs(top - y);
+                if (best.empty() || distance < best_distance) {
+                    best = {left, top, width, height};
+                    best_distance = distance;
+                }
+            }
+        }
+        if (!best.empty()) return best;
+    }
+    return {};
 }
 
 } // namespace pastepin

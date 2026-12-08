@@ -1,3 +1,4 @@
+#include "desktop_ui.hpp"
 #include "pastepin.hpp"
 #include "resource.h"
 #include "settings.hpp"
@@ -5,6 +6,8 @@
 #include <commctrl.h>
 #include <dwmapi.h>
 #include <shellapi.h>
+#include <shellscalingapi.h>
+#include <windowsx.h>
 
 #include <exception>
 #include <stdexcept>
@@ -27,6 +30,99 @@ std::wstring display_error(const char* error) {
     MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, error, -1, result.data(), size);
     result.pop_back();
     return result;
+}
+
+struct TrayMenuStyle {
+    ui::Colors colors = ui::colors();
+    UINT dpi = 96;
+    HFONT label = nullptr;
+    HFONT key = nullptr;
+    HBRUSH background = CreateSolidBrush(colors.surface);
+
+    explicit TrayMenuStyle(POINT anchor) {
+        UINT vertical = 96;
+        if (FAILED(GetDpiForMonitor(MonitorFromPoint(anchor, MONITOR_DEFAULTTONEAREST), MDT_EFFECTIVE_DPI,
+                                   &dpi, &vertical))) dpi = 96;
+        label = ui::make_font(14, dpi);
+        key = ui::make_font(12, dpi);
+    }
+
+    ~TrayMenuStyle() {
+        if (label) DeleteObject(label);
+        if (key) DeleteObject(key);
+        if (background) DeleteObject(background);
+    }
+};
+
+struct TrayMenuRow {
+    const TrayMenuStyle* style;
+    ui::Glyph glyph;
+    const wchar_t* label;
+    std::wstring keys{};
+};
+
+void add_menu_row(HMENU menu, UINT command, const TrayMenuRow& row) {
+    MENUITEMINFOW item{};
+    item.cbSize = sizeof(item);
+    item.fMask = MIIM_FTYPE | MIIM_STRING | MIIM_DATA | MIIM_ID | MIIM_STATE;
+    item.fType = MFT_OWNERDRAW;
+    if (!row.label) item.fState = MFS_DISABLED;
+    item.wID = command;
+    item.dwTypeData = const_cast<wchar_t*>(row.label ? row.label : L"");
+    item.dwItemData = reinterpret_cast<ULONG_PTR>(&row);
+    InsertMenuItemW(menu, GetMenuItemCount(menu), TRUE, &item);
+}
+
+bool measure_menu_row(MEASUREITEMSTRUCT* measure) {
+    if (!measure || measure->CtlType != ODT_MENU || !measure->itemData) return false;
+    const auto& row = *reinterpret_cast<const TrayMenuRow*>(measure->itemData);
+    measure->itemWidth = ui::px(257, row.style->dpi);
+    measure->itemHeight = ui::px(row.label ? 34 : 8, row.style->dpi);
+    return true;
+}
+
+bool draw_menu_row(const DRAWITEMSTRUCT* item) {
+    if (!item || item->CtlType != ODT_MENU || !item->itemData) return false;
+    const auto& row = *reinterpret_cast<const TrayMenuRow*>(item->itemData);
+    const auto& style = *row.style;
+    const auto px = [&](int value) { return ui::px(value, style.dpi); };
+    const auto bounds = item->rcItem;
+    const bool selected = (item->itemState & ODS_SELECTED) != 0;
+    const auto dc = item->hDC;
+    const int state = SaveDC(dc);
+    ui::fill(dc, bounds, style.colors.surface);
+    if (!row.label) {
+        const int y = (bounds.top + bounds.bottom) / 2;
+        ui::fill(dc, {bounds.left + px(10), y, bounds.right - px(10), y + 1}, style.colors.border);
+        if (state) RestoreDC(dc, state);
+        return true;
+    }
+    if (selected) {
+        ui::rounded(dc, {bounds.left + px(3), bounds.top + px(1), bounds.right - px(3), bounds.bottom - px(1)},
+                    px(10), style.colors.hover, style.colors.hover);
+    }
+
+    const RECT tile{bounds.left + px(10), bounds.top + px(6), bounds.left + px(32), bounds.bottom - px(6)};
+    ui::rounded(dc, tile, px(6), style.colors.tile, style.colors.tile);
+    ui::draw_glyph(dc, row.glyph, tile, style.dpi,
+        row.glyph == ui::Glyph::Exit ? style.colors.error : style.colors.active_ink);
+    auto text_right = bounds.right - px(12);
+    if (!row.keys.empty()) {
+        if (style.key) SelectObject(dc, style.key);
+        SIZE size{};
+        GetTextExtentPoint32W(dc, row.keys.c_str(), static_cast<int>(row.keys.size()), &size);
+        const auto key_width = std::clamp<int>(size.cx + px(14), px(34), px(128));
+        const RECT keycap{text_right - key_width, bounds.top + px(7), text_right, bounds.bottom - px(7)};
+        ui::rounded(dc, keycap, px(6), style.colors.surface, style.colors.border);
+        ui::text(dc, {keycap.left + px(4), keycap.top, keycap.right - px(4), keycap.bottom},
+                 row.keys, style.colors.muted, DT_CENTER);
+        text_right = keycap.left - px(8);
+    }
+    if (style.label) SelectObject(dc, style.label);
+    ui::text(dc, {bounds.left + px(41), bounds.top, text_right, bounds.bottom}, row.label,
+             selected ? style.colors.active_ink : style.colors.ink, DT_LEFT);
+    if (state) RestoreDC(dc, state);
+    return true;
 }
 
 struct Tray {
@@ -67,24 +163,32 @@ struct Tray {
         Shell_NotifyIconW(NIM_MODIFY, &data);
     }
 
-    void menu() const {
+    void menu(POINT point) const {
         HMENU popup = CreatePopupMenu();
         if (!popup) return;
+        TrayMenuStyle style(point);
+        MENUINFO info{};
+        info.cbSize = sizeof(info);
+        info.fMask = MIM_BACKGROUND;
+        info.hbrBack = style.background;
+        if (info.hbrBack) SetMenuInfo(popup, &info);
+        std::array<TrayMenuRow, tool_names.size()> rows{};
+        const TrayMenuRow divider{&style, ui::Glyph::Region, nullptr};
         for (std::size_t i = 0; i < tool_names.size(); ++i) {
-            if (i == 3 || i == 5) AppendMenuW(popup, MF_SEPARATOR, 0, nullptr);
-            std::wstring label(tool_names[i]);
-            if (shortcuts[i].key) label += L"\t" + shortcut_label(shortcuts[i]);
-            AppendMenuW(popup, MF_STRING, i + 1, label.c_str());
+            if (i == 3 || i == 5) add_menu_row(popup, 0, divider);
+            rows[i] = {&style, ui::tool_glyphs[i], tool_names[i]};
+            if (shortcuts[i].key) rows[i].keys = shortcut_label(shortcuts[i]);
+            add_menu_row(popup, static_cast<UINT>(i + 1), rows[i]);
         }
-        AppendMenuW(popup, MF_SEPARATOR, 0, nullptr);
-        AppendMenuW(popup, MF_STRING, settings_command, L"快捷键设置…");
-        AppendMenuW(popup, MF_STRING, quit_command, L"退出 Pastepin");
+        TrayMenuRow settings{&style, ui::Glyph::Keyboard, L"快捷键设置…"};
+        TrayMenuRow quit{&style, ui::Glyph::Exit, L"退出 Pastepin"};
+        add_menu_row(popup, 0, divider);
+        add_menu_row(popup, settings_command, settings);
+        add_menu_row(popup, quit_command, quit);
         SetMenuDefaultItem(popup, 1, FALSE);
 
-        POINT point{};
-        GetCursorPos(&point);
         SetForegroundWindow(window);
-        UINT chosen = TrackPopupMenu(popup, TPM_RIGHTBUTTON | TPM_RETURNCMD | TPM_NONOTIFY,
+        UINT chosen = TrackPopupMenu(popup, TPM_RIGHTBUTTON | TPM_RETURNCMD,
                                      point.x, point.y, 0, window, nullptr);
         DestroyMenu(popup);
         PostMessageW(window, WM_NULL, 0, 0);
@@ -103,6 +207,15 @@ struct Tray {
         }
         if (choosing) return;
         choosing = true;
+        Shortcuts suspended{};
+        if (command >= 1 && command <= tool_names.size()) {
+            // Let the capture overlay and its text fields receive ordinary keystrokes.
+            for (std::size_t i = 0; i < shortcuts.size(); ++i) {
+                const auto shortcut = shortcuts[i];
+                if (shortcut.key && !(shortcut.modifiers & (MOD_CONTROL | MOD_ALT | MOD_WIN)) &&
+                    UnregisterHotKey(window, hotkey_id + static_cast<int>(i))) suspended[i] = shortcut;
+            }
+        }
         try {
             DwmFlush();
             switch (command) {
@@ -147,6 +260,8 @@ struct Tray {
         } catch (const std::exception& error) {
             MessageBoxW(window, display_error(error.what()).c_str(), L"Pastepin", MB_OK | MB_ICONWARNING);
         }
+        const auto conflicts = register_shortcuts(window, suspended);
+        if (!conflicts.empty()) notify(L"部分快捷键被占用。可在托盘菜单中修改。\n" + conflicts);
         choosing = false;
     }
 };
@@ -167,11 +282,19 @@ LRESULT CALLBACK handle_tray(HWND window, UINT event, WPARAM w, LPARAM l) {
     switch (event) {
     case tray_event:
         if (LOWORD(l) == WM_CONTEXTMENU || LOWORD(l) == WM_RBUTTONUP) {
-            tray->menu();
+            POINT point{GET_X_LPARAM(w), GET_Y_LPARAM(w)};
+            if (LOWORD(l) == WM_RBUTTONUP || (point.x == -1 && point.y == -1)) GetCursorPos(&point);
+            tray->menu(point);
         } else if (LOWORD(l) == NIN_SELECT || LOWORD(l) == NIN_KEYSELECT || LOWORD(l) == WM_LBUTTONDBLCLK) {
             PostMessageW(window, tray_command, 1, 0);
         }
         return 0;
+    case WM_MEASUREITEM:
+        if (measure_menu_row(reinterpret_cast<MEASUREITEMSTRUCT*>(l))) return TRUE;
+        break;
+    case WM_DRAWITEM:
+        if (draw_menu_row(reinterpret_cast<const DRAWITEMSTRUCT*>(l))) return TRUE;
+        break;
     case tray_command:
         tray->invoke(static_cast<UINT>(w));
         return 0;

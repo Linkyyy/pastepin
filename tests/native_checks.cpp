@@ -102,6 +102,35 @@ void option_bar_placement()
         require(pastepin::intersect(layout.options, button) == button, "no option is clipped");
 }
 
+void overview_placement()
+{
+    using pastepin::EditorDisplay;
+    using pastepin::Rect;
+    const std::array displays{EditorDisplay{{0, 0, 1180, 800}, 96}};
+    auto area = Rect{144, 100, 780, 480};
+    auto toolbar = Rect{320, 590, 428, 76};
+    auto panel = pastepin::place_scroll_overview(area, toolbar, displays);
+    require(panel.x > area.right() && pastepin::intersect(displays[0].bounds, panel) == panel,
+            "long screenshot preview prefers the right side");
+
+    area = {170, 100, 992, 620};
+    toolbar = {480, 20, 428, 76};
+    panel = pastepin::place_scroll_overview(area, toolbar, displays);
+    require(panel.right() < area.x, "long screenshot preview uses the left side when needed");
+
+    area = displays[0].bounds;
+    toolbar = {406, 706, 428, 76};
+    panel = pastepin::place_scroll_overview(area, toolbar, displays);
+    require(!panel.empty() && pastepin::intersect(area, panel) == panel &&
+            pastepin::intersect(toolbar, panel).empty(), "full selection keeps the preview away from the toolbar");
+
+    const std::array adjacent{EditorDisplay{{-1180, 0, 1180, 800}, 96},
+                              EditorDisplay{{0, 0, 1920, 1080}, 144}};
+    panel = pastepin::place_scroll_overview(adjacent[0].bounds, {}, adjacent);
+    require(panel.width == 228 && pastepin::intersect(adjacent[1].bounds, panel) == panel,
+            "preview docks to an adjacent screen at that screen's scale");
+}
+
 void fixed_header_and_undo()
 {
     ScrollStitcher capture(width, height, viewport(0));
@@ -117,6 +146,28 @@ void fixed_header_and_undo()
     auto previous = capture.render();
     require(std::equal(previous.begin(), previous.end(), image.begin()), "undo restores preceding pixels");
     require(capture.add(viewport(44)) == StitchResult::added, "undo restores preceding overlap state");
+}
+
+void sampled_overview_matches_stitched_pixels()
+{
+    ScrollStitcher capture(width, height, viewport(0));
+    require(capture.add(viewport(28)) == StitchResult::added, "first overview segment");
+    require(capture.add(viewport(60)) == StitchResult::added, "second overview segment");
+    constexpr int scaled_width = 7, scaled_height = 31;
+    auto check_pixels = [&](int source_height) {
+        const auto sampled = capture.sample_image(scaled_width, scaled_height);
+        const auto image = capture.render();
+        for (int y = 0; y < scaled_height; ++y) {
+            int row = (2 * y + 1) * source_height / (2 * scaled_height);
+            for (int x = 0; x < scaled_width; ++x) {
+                int column = (2 * x + 1) * width / (2 * scaled_width);
+                require(sampled[y * scaled_width + x] == image[row * width + column], "overview samples across seams");
+            }
+        }
+    };
+    check_pixels(height + 60);
+    require(capture.undo(), "overview source removes last segment");
+    check_pixels(height + 28);
 }
 
 void no_change_and_failed_match()
@@ -154,8 +205,12 @@ int main()
         std::cout << "PASS  Toolbar docking and high-DPI wrapping\n";
         option_bar_placement();
         std::cout << "PASS  Separate option row and wrapped controls\n";
+        overview_placement();
+        std::cout << "PASS  Live overview docking and mixed-DPI placement\n";
         fixed_header_and_undo();
         std::cout << "PASS  Fixed header stitching and undo\n";
+        sampled_overview_matches_stitched_pixels();
+        std::cout << "PASS  Live overview pixels before and after undo\n";
         no_change_and_failed_match();
         std::cout << "PASS  Duplicate frames, failed match and retry\n";
         ambiguous_pattern();

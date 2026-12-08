@@ -35,9 +35,9 @@ constexpr UINT_PTR capture_timer = 2;
 const Gdiplus::Color accent(255, 47, 117, 247);
 const Gdiplus::Color mark_color(255, 240, 62, 85);
 
-enum class Tool { Selection, Rectangle, Ellipse, Arrow, Pen, Text, Mosaic, Color, Undo, Scroll, Record, Pin, Copy, Save, Cancel };
+enum class Tool { Selection, Rectangle, Ellipse, Arrow, Pen, Text, Mosaic, Undo, Scroll, Record, Pin, Copy, Save, Cancel };
 enum class Icon {
-    None, Selection, Rectangle, Ellipse, Arrow, Pen, Text, Mosaic, Color, Undo, Scroll, Record, Pin,
+    None, Selection, Rectangle, Ellipse, Arrow, Pen, Text, Mosaic, Undo, Scroll, Record, Pin,
     Copy, Save, Cancel, Palette, Trash, Play, Pause, Stop, Eye, Back, Speaker, Microphone, Folder, Width
 };
 enum class Drag { None, Select, Move, Resize, Mark, MoveMark, ResizeMark };
@@ -53,13 +53,13 @@ enum Edge { Left = 1, Top = 2, Right = 4, Bottom = 8 };
 
 constexpr std::array tools{
     L"选择标注或调整截图选区", L"矩形", L"椭圆", L"箭头", L"画笔", L"文字",
-    L"马赛克", L"标注颜色", L"撤销（Ctrl+Z）", L"用当前选区开始滚动长截图", L"录制当前选区",
+    L"马赛克", L"撤销（Ctrl+Z）", L"用当前选区开始滚动长截图", L"录制当前选区",
     L"钉在桌面", L"复制（Ctrl+C）", L"保存（Ctrl+S）", L"取消（Esc）"
 };
 static_assert(editor_tool_widths.size() == tools.size());
 constexpr std::array tool_icons{
     Icon::Selection, Icon::Rectangle, Icon::Ellipse, Icon::Arrow, Icon::Pen, Icon::Text, Icon::Mosaic,
-    Icon::Color, Icon::Undo, Icon::Scroll, Icon::Record, Icon::Pin, Icon::Copy, Icon::Save, Icon::Cancel
+    Icon::Undo, Icon::Scroll, Icon::Record, Icon::Pin, Icon::Copy, Icon::Save, Icon::Cancel
 };
 static_assert(tool_icons.size() == tools.size());
 
@@ -230,11 +230,6 @@ void draw_icon(Gdiplus::Graphics& graphics, Icon icon, Rect slot, float scale, G
             for (int col = 0; col < 3; ++col)
                 if ((row + col) % 2 == 0)
                     graphics.FillRectangle(&brush, x(3.0f + 4 * col), y(3.0f + 4 * row), 3.0f * scale, 3.0f * scale);
-        break;
-    }
-    case Icon::Color: {
-        Gdiplus::SolidBrush brush(color);
-        graphics.FillEllipse(&brush, x(3), y(3), 12.0f * scale, 12.0f * scale);
         break;
     }
     case Icon::Undo:
@@ -834,6 +829,7 @@ private:
                     graphics.Restore(state);
                     draw_selection(graphics);
                     draw_toolbar(graphics);
+                    draw_scroll_overview(graphics);
                 }
                 if (sample_) draw_sample(graphics, *sample_);
                 graphics.Flush(Gdiplus::FlushIntentionSync);
@@ -963,13 +959,13 @@ private:
             const auto tool = static_cast<Tool>(index);
             const auto box = button(index);
             const bool selected = mode_ == Mode::Edit
-                ? tool_ == tool || (tool == Tool::Color && palette_open_)
+                ? tool_ == tool
                 : tool == (mode_ == Mode::Scroll ? Tool::Scroll : Tool::Record);
             const bool enabled = tool_enabled(tool);
             if (selected || (enabled && (box.contains(pointer_) || focused_ == index)))
                 rounded_rect(graphics, box, 5 * scale, selected ? active : hover);
             const auto ink = selected ? accent : enabled ? Gdiplus::Color(255, 47, 57, 72) : Gdiplus::Color(255, 161, 171, 185);
-            draw_icon(graphics, tool_icons[index], box, scale, tool == Tool::Color ? annotation_color() : ink);
+            draw_icon(graphics, tool_icons[index], box, scale, ink);
         }
         for (std::size_t index = 0; index < options_.size(); ++index) {
             const auto& option = options_[index];
@@ -1092,13 +1088,13 @@ private:
                 add(Choice::MosaicSize, area ? Icon::Mosaic : Icon::Width,
                     (area ? L"像素块 " : L"画笔直径 ") + label, 59, step == size, true, label, step);
             }
-        } else if (palette_open_ || (style >= Tool::Rectangle && style <= Tool::Text)) {
+        } else if (style >= Tool::Rectangle && style <= Tool::Text) {
             if (style == Tool::Text) {
                 const int size = mark ? static_cast<int>(std::lround(mark->text_size / mark->scale)) : font_size_;
                 for (const auto step : {14, 18, 24, 32, 48})
                     add(Choice::Font, Icon::Text, L"字号 " + std::to_wstring(step),
                         46, step == size, true, std::to_wstring(step), step);
-            } else if (style != Tool::Selection) {
+            } else {
                 const int size = mark ? static_cast<int>(std::lround(mark->stroke / mark->scale)) : stroke_size_;
                 for (const auto step : {2, 3, 5, 8, 12})
                     add(Choice::Stroke, Icon::None, L"线宽 " + std::to_wstring(step), 26, step == size, true, {}, step);
@@ -1108,7 +1104,7 @@ private:
             for (const auto value : {RGB(240, 62, 85), RGB(249, 134, 55), RGB(245, 194, 42), RGB(39, 161, 103),
                                      RGB(47, 117, 247), RGB(159, 88, 222), RGB(255, 255, 255), RGB(24, 33, 49)}) {
                 const Gdiplus::Color swatch(255, GetRValue(value), GetGValue(value), GetBValue(value));
-                add(Choice::Color, Icon::Color, hex_text(swatch.GetValue()), 24, value == selected,
+                add(Choice::Color, Icon::None, hex_text(swatch.GetValue()), 24, value == selected,
                     true, {}, static_cast<int>(value));
             }
             add(Choice::CustomColor, Icon::Palette, L"自定义颜色");
@@ -1242,7 +1238,9 @@ private:
         } else {
             options_.clear();
         }
-        if (live_ && (live_main_ != toolbar_.main || live_options_ != toolbar_.options) && !apply_live_region()) {
+        update_scroll_overview(visible);
+        if (live_ && (live_main_ != toolbar_.main || live_options_ != toolbar_.options ||
+                      live_overview_ != overview_in_selection()) && !apply_live_region()) {
             if (recording_) recording_->stop();
             else {
                 pause_scroll();
@@ -1889,7 +1887,6 @@ private:
         }
         switch (tool) {
         case Tool::Cancel: close_editor(); return;
-        case Tool::Color: palette_open_ = !palette_open_; break;
         case Tool::Undo:
             if (mode_ == Mode::Scroll) undo_scroll();
             else undo_edit();
@@ -1912,11 +1909,11 @@ private:
             }
             const bool complete = tool == Tool::Copy ? (copy_image(image), true) : save_image(hwnd_, image, stitched);
             if (complete) {
-                if (!stitched) {
+                if (tool == Tool::Copy || !stitched) {
                     DestroyWindow(hwnd_);
                     return;
                 }
-                status_ = tool == Tool::Copy ? L"长图已复制" : L"长图已保存";
+                status_ = L"长图已保存";
             }
             break;
         }
@@ -1924,7 +1921,6 @@ private:
         case Tool::Record: enter_mode(Mode::Record); return;
         default:
             status_.clear();
-            palette_open_ = false;
             active_mark_.reset();
             tool_ = tool;
             break;
@@ -1937,19 +1933,31 @@ private:
         return {selected_.x + desktop_.x, selected_.y + desktop_.y, selected_.width, selected_.height};
     }
 
+    Rect overview_in_selection() const {
+        return intersect(overview_bounds_, selected_).empty() ? Rect{} : overview_bounds_;
+    }
+
     bool apply_live_region() {
-        const bool overlap = !intersect(toolbar_.main, selected_).empty() ||
-                             !intersect(toolbar_.options, selected_).empty();
-        if (overlap && !SetWindowDisplayAffinity(hwnd_, WDA_EXCLUDEFROMCAPTURE)) {
-            status_ = L"请缩小选区，为控制栏留出空间。";
-            return false;
+        const bool bars_overlap = !intersect(toolbar_.main, selected_).empty() ||
+                                  !intersect(toolbar_.options, selected_).empty();
+        auto overview = overview_in_selection();
+        bool overlap = bars_overlap || !overview.empty();
+        if (overlap && !excluded_ && !SetWindowDisplayAffinity(hwnd_, WDA_EXCLUDEFROMCAPTURE)) {
+            if (bars_overlap) {
+                status_ = L"请缩小选区，为控制栏留出空间。";
+                return false;
+            }
+            overview_overlaps_allowed_ = false;
+            overview_bounds_ = {};
+            overview = {};
+            overlap = false;
         }
 
         HRGN shape = CreateRectRgn(0, 0, canvas_.width, canvas_.height);
         HRGN hole = CreateRectRgn(selected_.x, selected_.y, selected_.right(), selected_.bottom());
         bool success = shape && hole && CombineRgn(shape, shape, hole, RGN_DIFF) != ERROR;
         if (success && overlap) {
-            for (auto bar : {toolbar_.main, toolbar_.options}) {
+            for (auto bar : {toolbar_.main, toolbar_.options, overview}) {
                 if (bar.empty()) continue;
                 SetRectRgn(hole, bar.x, bar.y, bar.right(), bar.bottom());
                 if (CombineRgn(shape, shape, hole, RGN_OR) == ERROR) success = false;
@@ -1967,6 +1975,7 @@ private:
         excluded_ = overlap;
         live_main_ = toolbar_.main;
         live_options_ = toolbar_.options;
+        live_overview_ = overview;
         return true;
     }
 
@@ -2023,8 +2032,22 @@ private:
         if (mode == Mode::Scroll) {
             scroll_.emplace();
             scroll_full_ = false;
+            overview_overlaps_allowed_ = true;
+            try {
+                // Start with the visible desktop we froze before showing the overlay.
+                if (background_.empty()) {
+                    scroll_->sample(crop_selected(image_, {source_.x, source_.y}));
+                } else {
+                    scroll_->sample(crop_selected(background_, {}));
+                }
+            } catch (const std::exception&) {
+                scroll_full_ = true;
+                status_ = L"无法开始长截图，请缩小选区";
+                update_toolbar();
+                redraw();
+                return;
+            }
             resume_scroll();
-            scroll_tick();
         } else {
             update_toolbar();
         }
@@ -2128,6 +2151,53 @@ private:
         graphics.DrawImage(&bitmap, gdip_rect(destination), 0, preview_offset_, preview_.width, length, Gdiplus::UnitPixel);
     }
 
+    void update_scroll_overview(Rect visible) {
+        if (mode_ != Mode::Scroll || visible.empty() || !scroll_->has_image()) {
+            overview_ = {};
+            overview_dock_ = {};
+            overview_bounds_ = {};
+            return;
+        }
+        const auto dock = place_scroll_overview(visible, toolbar_.bounds, displays_);
+        if (dock.empty() || (!overview_overlaps_allowed_ && !intersect(dock, visible).empty())) {
+            overview_bounds_ = {};
+            return;
+        }
+        if (dock == overview_dock_ && overview_source_height_ == scroll_->height()) return;
+        overview_scale_ = editor_scale(selection_display(dock, displays_).dpi);
+        const int padding = editor_pixels(8, overview_scale_);
+        const int header = editor_pixels(22, overview_scale_);
+        overview_ = scroll_->overview(dock.width - 2 * padding, dock.height - header - padding);
+        overview_dock_ = dock;
+        overview_source_height_ = scroll_->height();
+        overview_bounds_ = {dock.x, dock.y, dock.width, header + overview_.height + padding};
+    }
+
+    void draw_scroll_overview(Gdiplus::Graphics& graphics) {
+        if (overview_bounds_.empty() || overview_.empty()) return;
+        const int header = editor_pixels(22, overview_scale_);
+        const auto& panel = overview_bounds_;
+        Gdiplus::SolidBrush surface(Gdiplus::Color(255, 249, 250, 252));
+        Gdiplus::SolidBrush shadow(Gdiplus::Color(52, 12, 18, 26));
+        rounded_rect(graphics, {panel.x, panel.y + 2, panel.width, panel.height}, 8 * overview_scale_, shadow);
+        rounded_rect(graphics, panel, 8 * overview_scale_, surface);
+        const auto label = std::to_wstring(scroll_->width()) + L" × " + std::to_wstring(scroll_->height());
+        draw_ui_text(graphics, {panel.x, panel.y, panel.width, header}, label,
+                     editor_pixels(12, overview_scale_), RGB(61, 75, 97));
+
+        Gdiplus::Bitmap bitmap(overview_.width, overview_.height, overview_.width * 4, PixelFormat32bppRGB,
+            reinterpret_cast<BYTE*>(overview_.pixels.data()));
+        const Rect image{panel.x + (panel.width - overview_.width) / 2, panel.y + header,
+                         overview_.width, overview_.height};
+        graphics.DrawImage(&bitmap, gdip_rect(image), 0, 0, overview_.width, overview_.height, Gdiplus::UnitPixel);
+        const int source_height = scroll_->height();
+        const int offset = preview_.empty() ? source_height - selected_.height : preview_offset_;
+        const int top = image.y + offset * image.height / source_height;
+        const int bottom = image.y + (offset + selected_.height) * image.height / source_height;
+        Gdiplus::Pen border(accent, overview_scale_);
+        graphics.DrawRectangle(&border, image.x, top, image.width, std::max(1, bottom - top));
+    }
+
     void begin_inline_recording() {
         if (record_output_.empty()) record_output_ = default_recording_path();
         if (record_output_.empty()) {
@@ -2214,14 +2284,19 @@ private:
         DestroyWindow(hwnd_);
     }
 
-    Image export_image() {
+    Image crop_selected(const Image& source, Point origin) const {
         Image image{selected_.width, selected_.height, std::vector<std::uint32_t>(
             static_cast<std::size_t>(selected_.width) * selected_.height)};
         for (int y = 0; y < selected_.height; ++y) {
-            const auto origin = static_cast<std::size_t>(selected_.y - source_.y + y) * image_.width + selected_.x - source_.x;
+            const auto start = static_cast<std::size_t>(selected_.y - origin.y + y) * source.width + selected_.x - origin.x;
             const auto row = static_cast<std::size_t>(y) * image.width;
-            std::copy_n(image_.pixels.data() + origin, image.width, image.pixels.data() + row);
+            std::copy_n(source.pixels.data() + start, image.width, image.pixels.data() + row);
         }
+        return image;
+    }
+
+    Image export_image() {
+        auto image = crop_selected(image_, {source_.x, source_.y});
         if (!marks_.empty()) {
             Gdiplus::Bitmap bitmap(image.width, image.height, image.width * 4, PixelFormat32bppPARGB,
                 reinterpret_cast<BYTE*>(image.pixels.data()));
@@ -2255,8 +2330,15 @@ private:
     std::optional<ScrollSession> scroll_;
     Image preview_;
     int preview_offset_ = 0;
+    Image overview_;
+    Rect overview_dock_;
+    Rect overview_bounds_;
+    int overview_source_height_ = 0;
+    float overview_scale_ = 1.0f;
+    bool overview_overlaps_allowed_ = true;
     Rect live_main_;
     Rect live_options_;
+    Rect live_overview_;
     bool live_ = false;
     bool excluded_ = false;
     bool scroll_running_ = false;
@@ -2285,7 +2367,6 @@ private:
     bool sampling_ = false;
 
     std::vector<Option> options_;
-    bool palette_open_ = false;
     int stroke_size_ = 3;
     int font_size_ = 18;
     MosaicMode mosaic_mode_ = MosaicMode::Area;
