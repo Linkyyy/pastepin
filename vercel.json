@@ -8,12 +8,12 @@
   "redirects": [
     {
       "source": "/downloads/Pastepin-win-x64.exe",
-      "destination": "/downloads/Pastepin-0.3.4-win-x64.exe",
+      "destination": "/downloads/Pastepin-0.3.5-win-x64.exe",
       "permanent": false
     },
     {
       "source": "/downloads/Pastepin-win-x64-lite.zip",
-      "destination": "/downloads/Pastepin-0.3.4-win-x64-lite.zip",
+      "destination": "/downloads/Pastepin-0.3.5-win-x64-lite.zip",
       "permanent": false
     }
   ]

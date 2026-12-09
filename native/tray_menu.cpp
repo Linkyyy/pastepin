@@ -55,9 +55,14 @@ LRESULT CALLBACK row_proc(HWND button, UINT message, WPARAM w, LPARAM l, UINT_PT
     const HWND panel = GetParent(button);
     if (message == WM_GETDLGCODE) {
         const auto* key = reinterpret_cast<const MSG*>(l);
-        if (key && key->message == WM_KEYDOWN &&
-            (w == VK_RETURN || w == VK_HOME || w == VK_END || w == VK_UP || w == VK_DOWN))
-            return DLGC_BUTTON | DLGC_WANTMESSAGE;
+        if (key && key->message == WM_KEYDOWN) {
+            if (w == VK_TAB) {
+                menu.keyboard = true;
+                menu.set_hover(nullptr);
+            }
+            if (w == VK_RETURN || w == VK_HOME || w == VK_END || w == VK_UP || w == VK_DOWN)
+                return DLGC_BUTTON | DLGC_WANTMESSAGE;
+        }
         return DLGC_BUTTON;
     }
     if (message == BM_SETSTYLE)
@@ -109,7 +114,11 @@ bool place_menu(HWND panel, Menu& menu) {
     const auto& work = screen.rcWork;
     UINT vertical = 96;
     if (FAILED(GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &menu.dpi, &vertical))) menu.dpi = 96;
-    constexpr int height_dips = 16 + row_count * 36 + 16;
+    constexpr int top_padding_dips = 4;
+    constexpr int inset_dips = 8;
+    constexpr int row_height_dips = 36;
+    constexpr int divider_gap_dips = 8;
+    constexpr int height_dips = top_padding_dips + inset_dips + row_count * row_height_dips + 2 * divider_gap_dips;
     const int height_available = std::max(1L, work.bottom - work.top - 12);
     menu.dpi = std::min(menu.dpi, static_cast<UINT>(std::max(1, MulDiv(height_available, 96, height_dips))));
     const auto px = [&](int n) { return ui::px(n, menu.dpi); };
@@ -136,10 +145,11 @@ bool place_menu(HWND panel, Menu& menu) {
     }
     const int margin = std::max(1, px(6));
     width = std::min(width, std::max<int>(1, work.right - work.left - 2 * margin));
-    const int row_height = std::max(1, px(36));
-    const int inset = px(8);
-    const int gap = px(8);
-    const int height = 2 * inset + row_count * row_height + 2 * gap;
+    const int row_height = std::max(1, px(row_height_dips));
+    const int inset = px(inset_dips);
+    const int gap = px(divider_gap_dips);
+    const int top_padding = px(top_padding_dips);
+    const int height = top_padding + inset + row_count * row_height + 2 * gap;
     int x = menu.anchor.x;
     if (x + width > work.right - margin) x -= width;
     int y = menu.anchor.y + px(4);
@@ -149,7 +159,7 @@ bool place_menu(HWND panel, Menu& menu) {
     SetWindowPos(panel, HWND_TOPMOST, left, top, width, height, SWP_NOACTIVATE);
 
     const auto instance = reinterpret_cast<HINSTANCE>(GetWindowLongPtrW(panel, GWLP_HINSTANCE));
-    int row_top = inset;
+    int row_top = top_padding;
     for (std::size_t i = 0; i < menu.rows.size(); ++i) {
         if (i == 5 || i == tool_names.size()) {
             menu.dividers[i == 5 ? 0 : 1] = row_top + gap / 2;
@@ -176,8 +186,7 @@ void paint_row(const Menu& menu, const DRAWITEMSTRUCT& item) {
     const int saved = SaveDC(dc);
     const auto bounds = item.rcItem;
     ui::fill(dc, bounds, colors.surface);
-    const bool keyboard_focus = (item.itemState & ODS_FOCUS) &&
-        (menu.keyboard || !(item.itemState & ODS_NOFOCUSRECT)) && !menu.hover;
+    const bool keyboard_focus = menu.keyboard && (item.itemState & ODS_FOCUS);
     const bool hovered = menu.hover == row.button || (item.itemState & ODS_SELECTED);
     if (hovered || keyboard_focus) {
         const auto background = keyboard_focus ? colors.active : colors.hover;

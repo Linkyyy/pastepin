@@ -108,13 +108,17 @@ struct Dialog {
     ui::Colors colors = ui::colors();
     ui::FloatingFrame frame{};
     HBRUSH background = CreateSolidBrush(colors.surface);
-    HFONT title = nullptr;
+    bool has_warning = false;
 
     ~Dialog() {
-        if (title) DeleteObject(title);
         if (background) DeleteObject(background);
     }
 };
+
+void set_status(HWND window, Dialog& state, const wchar_t* warning = nullptr) {
+    state.has_warning = warning != nullptr;
+    SetDlgItemTextW(window, IDC_SHORTCUT_STATUS, warning ? warning : L"按 Delete 清除快捷键");
+}
 
 void update_binding(HWND input, std::size_t index, Shortcut binding) {
     const auto label = std::wstring(tool_names[index]) + L"  " + shortcut_label(binding);
@@ -124,7 +128,8 @@ void update_binding(HWND input, std::size_t index, Shortcut binding) {
 
 LRESULT CALLBACK read_shortcut(HWND input, UINT message, WPARAM w, LPARAM l,
                                UINT_PTR index, DWORD_PTR data) {
-    auto& value = reinterpret_cast<Dialog*>(data)->candidate[index];
+    auto& state = *reinterpret_cast<Dialog*>(data);
+    auto& value = state.candidate[index];
     if (message == WM_GETDLGCODE) {
         if (l) {
             auto& event = *reinterpret_cast<MSG*>(l);
@@ -146,12 +151,12 @@ LRESULT CALLBACK read_shortcut(HWND input, UINT message, WPARAM w, LPARAM l,
         } else {
             Shortcut proposed{mods, key};
             if (!permitted(proposed)) {
-                SetDlgItemTextW(GetParent(input), IDC_SHORTCUT_STATUS, L"Windows 保留了这个按键。");
+                set_status(GetParent(input), state, L"Windows 保留了这个按键。");
                 return 0;
             }
             value = proposed;
         }
-        SetDlgItemTextW(GetParent(input), IDC_SHORTCUT_STATUS, L"");
+        set_status(GetParent(input), state);
         update_binding(input, index, value);
         return 0;
     }
@@ -172,14 +177,6 @@ LRESULT CALLBACK shortcut_action(HWND button, UINT message, WPARAM w, LPARAM l, 
     return DefSubclassProc(button, message, w, l);
 }
 
-void set_title_font(HWND window, Dialog& state, UINT dpi) {
-    auto font = ui::make_font(20, dpi, FW_SEMIBOLD);
-    if (!font) return;
-    SendDlgItemMessageW(window, IDC_SHORTCUT_TITLE, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
-    if (state.title) DeleteObject(state.title);
-    state.title = font;
-}
-
 void paint_action(const DRAWITEMSTRUCT& item, const ui::Colors& colors) {
     const auto dpi = GetDpiForWindow(item.hwndItem);
     const auto px = [&](int size) { return ui::px(size, dpi); };
@@ -187,19 +184,16 @@ void paint_action(const DRAWITEMSTRUCT& item, const ui::Colors& colors) {
     const auto dc = item.hDC;
     const int saved = SaveDC(dc);
     const bool primary = item.CtlID == IDOK;
-    const bool close = item.CtlID == IDC_SHORTCUT_CLOSE;
     const bool pressed = (item.itemState & ODS_SELECTED) != 0;
     const auto face = primary ? colors.active : pressed ? colors.hover : colors.surface;
     const auto ink = primary ? colors.active_ink : colors.ink;
     ui::fill(dc, bounds, colors.surface);
-    ui::rounded(dc, bounds, px(13), face, close || primary ? face : colors.separator);
-    const RECT glyph = close ? bounds : RECT{bounds.left + px(11), bounds.top, bounds.left + px(31), bounds.bottom};
+    ui::rounded(dc, bounds, px(13), face, primary ? face : colors.separator);
+    const RECT glyph{bounds.left + px(11), bounds.top, bounds.left + px(31), bounds.bottom};
     ui::draw_glyph(dc, primary ? ui::Glyph::Check : ui::Glyph::Close, glyph, dpi, ink);
-    if (!close) {
-        if (auto font = SendMessageW(item.hwndItem, WM_GETFONT, 0, 0)) SelectObject(dc, reinterpret_cast<HFONT>(font));
-        ui::text(dc, {glyph.right, bounds.top, bounds.right - px(10), bounds.bottom},
-                 primary ? L"保存" : L"取消", ink, DT_CENTER);
-    }
+    if (auto font = SendMessageW(item.hwndItem, WM_GETFONT, 0, 0)) SelectObject(dc, reinterpret_cast<HFONT>(font));
+    ui::text(dc, {glyph.right, bounds.top, bounds.right - px(10), bounds.bottom},
+             primary ? L"保存" : L"取消", ink, DT_CENTER);
     if ((item.itemState & ODS_FOCUS) && !(item.itemState & ODS_NOFOCUSRECT)) {
         const RECT focus{bounds.left + 3, bounds.top + 3, bounds.right - 3, bounds.bottom - 3};
         DrawFocusRect(dc, &focus);
@@ -239,8 +233,7 @@ void paint_dialog(HWND window, const ui::Colors& colors) {
     RECT client{};
     GetClientRect(window, &client);
     ui::fill(dc, client, colors.surface);
-    ui::draw_glyph(dc, ui::Glyph::Keyboard, units({15, 12, 30, 30}), dpi, colors.ink);
-    for (const auto y : {52, 160, 228}) {
+    for (const auto y : {113, 181}) {
         auto rule = units({16, y, 294, y});
         rule.bottom = rule.top + 1;
         ui::fill(dc, rule, colors.separator);
@@ -261,13 +254,13 @@ INT_PTR CALLBACK edit_dialog(HWND window, UINT message, WPARAM w, LPARAM l) {
         auto* state = reinterpret_cast<Dialog*>(l);
         SetWindowLongPtrW(window, DWLP_USER, l);
         SetWindowTextW(window, L"Pastepin 快捷键");
-        set_title_font(window, *state, GetDpiForWindow(window));
+        set_status(window, *state);
         for (std::size_t i = 0; i < state->candidate.size(); ++i) {
             auto input = GetDlgItem(window, IDC_SHORTCUT_FIRST + static_cast<int>(i));
             update_binding(input, i, state->candidate[i]);
             SetWindowSubclass(input, read_shortcut, i, reinterpret_cast<DWORD_PTR>(state));
         }
-        for (const auto id : {IDOK, IDCANCEL, IDC_SHORTCUT_CLOSE})
+        for (const auto id : {IDOK, IDCANCEL})
             SetWindowSubclass(GetDlgItem(window, id), shortcut_action, id, 0);
         SendMessageW(window, DM_SETDEFID, IDOK, 0);
         return TRUE;
@@ -281,9 +274,9 @@ INT_PTR CALLBACK edit_dialog(HWND window, UINT message, WPARAM w, LPARAM l) {
     if (message == WM_NCHITTEST) {
         POINT point{GET_X_LPARAM(l), GET_Y_LPARAM(l)};
         ScreenToClient(window, &point);
-        RECT heading{0, 0, 273, 32};
-        MapDialogRect(window, &heading);
-        if (PtInRect(&heading, point)) {
+        RECT top_padding{0, 0, 310, 8};
+        MapDialogRect(window, &top_padding);
+        if (PtInRect(&top_padding, point)) {
             SetWindowLongPtrW(window, DWLP_MSGRESULT, HTCAPTION);
             return TRUE;
         }
@@ -292,8 +285,8 @@ INT_PTR CALLBACK edit_dialog(HWND window, UINT message, WPARAM w, LPARAM l) {
         const auto dc = reinterpret_cast<HDC>(w);
         const auto id = GetDlgCtrlID(reinterpret_cast<HWND>(l));
         SetBkMode(dc, TRANSPARENT);
-        SetTextColor(dc, id == IDC_SHORTCUT_HINT ? state->colors.muted :
-                        id == IDC_SHORTCUT_STATUS ? state->colors.error : state->colors.ink);
+        SetTextColor(dc, id == IDC_SHORTCUT_STATUS ?
+                        (state->has_warning ? state->colors.error : state->colors.muted) : state->colors.ink);
         return reinterpret_cast<INT_PTR>(state->background);
     }
     if (message == WM_PAINT) {
@@ -304,12 +297,11 @@ INT_PTR CALLBACK edit_dialog(HWND window, UINT message, WPARAM w, LPARAM l) {
         paint_binding(*reinterpret_cast<DRAWITEMSTRUCT*>(l), state->candidate[w - IDC_SHORTCUT_FIRST], state->colors);
         return TRUE;
     }
-    if (message == WM_DRAWITEM && (w == IDOK || w == IDCANCEL || w == IDC_SHORTCUT_CLOSE)) {
+    if (message == WM_DRAWITEM && (w == IDOK || w == IDCANCEL)) {
         paint_action(*reinterpret_cast<DRAWITEMSTRUCT*>(l), state->colors);
         return TRUE;
     }
-    if (message == WM_DPICHANGED) set_title_font(window, *state, LOWORD(w));
-    if (message == WM_CLOSE || (message == WM_COMMAND && (LOWORD(w) == IDCANCEL || LOWORD(w) == IDC_SHORTCUT_CLOSE))) {
+    if (message == WM_CLOSE || (message == WM_COMMAND && LOWORD(w) == IDCANCEL)) {
         EndDialog(window, IDCANCEL);
         return TRUE;
     }
@@ -320,8 +312,7 @@ INT_PTR CALLBACK edit_dialog(HWND window, UINT message, WPARAM w, LPARAM l) {
         } else {
             unregister_shortcuts(state->owner);
             auto error = conflicts.empty() ? L"无法保存快捷键设置。" : L"以下快捷键已被占用。\n\n" + conflicts;
-            SetDlgItemTextW(window, IDC_SHORTCUT_STATUS,
-                conflicts.empty() ? L"无法写入设置，请重试。" : L"请更换被占用的快捷键。");
+            set_status(window, *state, conflicts.empty() ? L"无法写入设置，请重试。" : L"请更换被占用的快捷键。");
             MessageBoxW(window, error.c_str(), L"Pastepin", MB_OK | MB_ICONWARNING);
         }
         return TRUE;
