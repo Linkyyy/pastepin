@@ -208,7 +208,8 @@ void paint_row(const Menu& menu, const DRAWITEMSTRUCT& item) {
         label_right = key_left - px(9);
     }
     if (menu.label) SelectObject(dc, menu.label);
-    ui::text(dc, {glyph.right + px(8), bounds.top, label_right, bounds.bottom}, row.label, ink, DT_LEFT);
+    const auto label_ink = row.command == quit_command ? colors.quit_ink.value_or(ink) : ink;
+    ui::text(dc, {glyph.right + px(8), bounds.top, label_right, bounds.bottom}, row.label, label_ink, DT_LEFT);
     if (saved) RestoreDC(dc, saved);
 }
 

@@ -56,7 +56,7 @@ bool draw_shadow(HWND window, POINT position, SIZE body, int radius, int blur) {
                 }
                 const float drop = distance(x + .5f, y + .5f - offset);
                 const float fade = std::clamp(1.0f - drop / blur, 0.0f, 1.0f);
-                const auto alpha = static_cast<std::uint32_t>(std::lround(46 * fade * fade));
+                const auto alpha = static_cast<std::uint32_t>(std::lround(26 * fade * fade));
                 row[x] = (alpha << 24) | ((12 * alpha / 255) << 16) | ((18 * alpha / 255) << 8) | (26 * alpha / 255);
             }
         }
@@ -82,7 +82,7 @@ void FloatingFrame::sync(HWND panel, UINT dpi) {
     if (!GetWindowRect(panel, &bounds)) return;
     const SIZE body{bounds.right - bounds.left, bounds.bottom - bounds.top};
     if (body.cx <= 0 || body.cy <= 0) return;
-    const int radius = std::min({px(19, dpi), static_cast<int>(body.cx / 2), static_cast<int>(body.cy / 2)});
+    const int radius = std::min({px(12, dpi), static_cast<int>(body.cx / 2), static_cast<int>(body.cy / 2)});
     const bool reshape = body.cx != body_.cx || body.cy != body_.cy || radius != radius_;
     if (reshape) {
         body_ = body;
@@ -97,7 +97,7 @@ void FloatingFrame::sync(HWND panel, UINT dpi) {
         if (shadow_) ShowWindow(shadow_, SW_HIDE);
         return;
     }
-    const int blur = std::max(1, px(13, dpi));
+    const int blur = std::max(1, px(8, dpi));
     const int padding = blur + std::max(1, blur / 4);
     const POINT position{bounds.left - padding, bounds.top - padding};
     const bool new_shadow = !shadow_;

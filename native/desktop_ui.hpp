@@ -2,6 +2,7 @@
 
 #include "settings.hpp"
 
+#include <optional>
 #include <string_view>
 
 namespace pastepin::ui {
@@ -22,6 +23,7 @@ struct Colors {
     COLORREF accent = RGB(47, 117, 247);
     COLORREF active_ink = RGB(23, 78, 177);
     COLORREF error = RGB(160, 49, 64);
+    std::optional<COLORREF> quit_ink = RGB(151, 79, 86);
 };
 
 inline Colors colors() {
@@ -30,7 +32,7 @@ inline Colors colors() {
     if (SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(high), &high, 0) && (high.dwFlags & HCF_HIGHCONTRASTON)) {
         return {GetSysColor(COLOR_WINDOW), GetSysColor(COLOR_WINDOWTEXT), GetSysColor(COLOR_WINDOWTEXT),
             GetSysColor(COLOR_WINDOWTEXT), GetSysColor(COLOR_HIGHLIGHT), GetSysColor(COLOR_HIGHLIGHT),
-            GetSysColor(COLOR_HIGHLIGHT), GetSysColor(COLOR_HIGHLIGHTTEXT), GetSysColor(COLOR_WINDOWTEXT)};
+            GetSysColor(COLOR_HIGHLIGHT), GetSysColor(COLOR_HIGHLIGHTTEXT), GetSysColor(COLOR_WINDOWTEXT), std::nullopt};
     }
     return {};
 }
