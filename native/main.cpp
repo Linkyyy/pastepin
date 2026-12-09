@@ -1,12 +1,11 @@
-#include "desktop_ui.hpp"
 #include "pastepin.hpp"
 #include "resource.h"
 #include "settings.hpp"
+#include "tray_menu.hpp"
 
 #include <commctrl.h>
 #include <dwmapi.h>
 #include <shellapi.h>
-#include <shellscalingapi.h>
 #include <windowsx.h>
 
 #include <exception>
@@ -19,8 +18,6 @@ namespace {
 
 constexpr UINT tray_event = WM_APP + 1;
 constexpr UINT tray_command = WM_APP + 2;
-constexpr UINT settings_command = 20;
-constexpr UINT quit_command = 21;
 constexpr wchar_t tray_class[] = L"Pastepin.TrayWindow";
 
 std::wstring display_error(const char* error) {
@@ -32,118 +29,11 @@ std::wstring display_error(const char* error) {
     return result;
 }
 
-struct TrayMenuStyle {
-    ui::Colors colors = ui::colors();
-    UINT dpi = 96;
-    HFONT label = nullptr;
-    HFONT key = nullptr;
-    HFONT title = nullptr;
-    HBRUSH background = CreateSolidBrush(colors.surface);
-    int width = 0;
-
-    explicit TrayMenuStyle(POINT anchor) {
-        UINT vertical = 96;
-        if (FAILED(GetDpiForMonitor(MonitorFromPoint(anchor, MONITOR_DEFAULTTONEAREST), MDT_EFFECTIVE_DPI,
-                                   &dpi, &vertical))) dpi = 96;
-        label = ui::make_font(14, dpi);
-        key = ui::make_font(12, dpi, FW_MEDIUM);
-        title = ui::make_font(17, dpi, FW_SEMIBOLD);
-        width = ui::px(264, dpi);
-    }
-
-    ~TrayMenuStyle() {
-        if (label) DeleteObject(label);
-        if (key) DeleteObject(key);
-        if (title) DeleteObject(title);
-        if (background) DeleteObject(background);
-    }
-};
-
-struct TrayMenuRow {
-    const TrayMenuStyle* style;
-    ui::Glyph glyph;
-    const wchar_t* label;
-    std::vector<std::wstring> keys;
-    HICON brand = nullptr;
-};
-
-void add_menu_row(HMENU menu, UINT command, const TrayMenuRow& row) {
-    MENUITEMINFOW item{};
-    item.cbSize = sizeof(item);
-    item.fMask = MIIM_FTYPE | MIIM_STRING | MIIM_DATA | MIIM_ID | MIIM_STATE;
-    item.fType = MFT_OWNERDRAW;
-    if (!command) item.fState = MFS_DISABLED;
-    item.wID = command;
-    item.dwTypeData = const_cast<wchar_t*>(row.label ? row.label : L"");
-    item.dwItemData = reinterpret_cast<ULONG_PTR>(&row);
-    InsertMenuItemW(menu, GetMenuItemCount(menu), TRUE, &item);
-}
-
-bool measure_menu_row(MEASUREITEMSTRUCT* measure) {
-    if (!measure || measure->CtlType != ODT_MENU || !measure->itemData) return false;
-    const auto& row = *reinterpret_cast<const TrayMenuRow*>(measure->itemData);
-    measure->itemWidth = row.style->width;
-    measure->itemHeight = ui::px(!row.label ? 8 : row.brand ? 47 : 34, row.style->dpi);
-    return true;
-}
-
-bool draw_menu_row(const DRAWITEMSTRUCT* item) {
-    if (!item || item->CtlType != ODT_MENU || !item->itemData) return false;
-    const auto& row = *reinterpret_cast<const TrayMenuRow*>(item->itemData);
-    const auto& style = *row.style;
-    const auto px = [&](int value) { return ui::px(value, style.dpi); };
-    const auto bounds = item->rcItem;
-    const bool selected = (item->itemState & ODS_SELECTED) != 0;
-    const auto dc = item->hDC;
-    const int state = SaveDC(dc);
-    ui::fill(dc, bounds, style.colors.surface);
-    if (row.brand) {
-        const RECT band{bounds.left + px(5), bounds.top + px(4), bounds.right - px(5), bounds.bottom - px(4)};
-        ui::rounded(dc, band, px(10), style.colors.page, style.colors.page);
-        const int side = px(25);
-        DrawIconEx(dc, band.left + px(10), (band.top + band.bottom - side) / 2, row.brand, side, side, 0, nullptr,
-                   DI_NORMAL);
-        if (style.title) SelectObject(dc, style.title);
-        ui::text(dc, {band.left + px(45), band.top, band.right - px(10), band.bottom}, row.label,
-                 style.colors.ink, DT_LEFT);
-        if (state) RestoreDC(dc, state);
-        return true;
-    }
-    if (!row.label) {
-        const int y = (bounds.top + bounds.bottom) / 2;
-        ui::fill(dc, {bounds.left + px(13), y, bounds.right - px(13), y + 1}, style.colors.border);
-        if (state) RestoreDC(dc, state);
-        return true;
-    }
-    if (selected) {
-        ui::rounded(dc, {bounds.left + px(5), bounds.top + px(1), bounds.right - px(5), bounds.bottom - px(1)},
-                    px(10), style.colors.hover, style.colors.hover);
-    }
-
-    const RECT tile{bounds.left + px(12), bounds.top + px(5), bounds.left + px(36), bounds.bottom - px(5)};
-    ui::rounded(dc, tile, px(8), style.colors.tile, style.colors.tile);
-    ui::draw_glyph(dc, row.glyph, tile, style.dpi,
-        row.glyph == ui::Glyph::Exit ? style.colors.error : style.colors.active_ink);
-    auto text_right = bounds.right - px(14);
-    if (!row.keys.empty()) {
-        if (style.key) SelectObject(dc, style.key);
-        const auto key_left = std::max(bounds.left + px(132), text_right - ui::keycaps_width(dc, row.keys, style.dpi));
-        ui::draw_keycaps(dc, {key_left, bounds.top + px(7), text_right, bounds.bottom - px(7)},
-                         row.keys, style.dpi, style.colors);
-        text_right = key_left - px(8);
-    }
-    if (style.label) SelectObject(dc, style.label);
-    ui::text(dc, {bounds.left + px(46), bounds.top, text_right, bounds.bottom}, row.label,
-             row.glyph == ui::Glyph::Exit ? style.colors.error : selected ? style.colors.active_ink : style.colors.ink,
-             DT_LEFT);
-    if (state) RestoreDC(dc, state);
-    return true;
-}
-
 struct Tray {
     HINSTANCE instance;
     HWND window = nullptr;
     HICON icon = nullptr;
+    HWND popup = nullptr;
     UINT explorer_restart = RegisterWindowMessageW(L"TaskbarCreated");
     Shortcuts shortcuts = load_shortcuts();
     bool choosing = false;
@@ -178,51 +68,20 @@ struct Tray {
         Shell_NotifyIconW(NIM_MODIFY, &data);
     }
 
-    void menu(POINT point) const {
-        HMENU popup = CreatePopupMenu();
-        if (!popup) return;
-        TrayMenuStyle style(point);
-        MENUINFO info{};
-        info.cbSize = sizeof(info);
-        info.fMask = MIM_BACKGROUND;
-        info.hbrBack = style.background;
-        if (info.hbrBack) SetMenuInfo(popup, &info);
-        std::array<TrayMenuRow, tool_names.size()> rows{};
-        const TrayMenuRow header{&style, ui::Glyph::Region, L"Pastepin", {}, icon};
-        const TrayMenuRow divider{&style, ui::Glyph::Region, nullptr, {}};
-        const HDC measure = GetDC(window);
-        const auto previous = measure && style.key ? SelectObject(measure, style.key) : nullptr;
-        for (std::size_t i = 0; i < tool_names.size(); ++i) {
-            rows[i] = {&style, ui::tool_glyphs[i], tool_names[i], shortcut_keys(shortcuts[i])};
-            if (measure) style.width = std::max(style.width,
-                ui::px(153, style.dpi) + ui::keycaps_width(measure, rows[i].keys, style.dpi));
-        }
-        if (measure) {
-            if (previous) SelectObject(measure, previous);
-            ReleaseDC(window, measure);
-        }
-        if (icon) add_menu_row(popup, 0, header);
-        for (std::size_t i = 0; i < rows.size(); ++i) {
-            if (i == 3 || i == 5) add_menu_row(popup, 0, divider);
-            add_menu_row(popup, static_cast<UINT>(i + 1), rows[i]);
-        }
-        const TrayMenuRow settings{&style, ui::Glyph::Keyboard, L"快捷键设置…", {}};
-        const TrayMenuRow quit{&style, ui::Glyph::Exit, L"退出 Pastepin", {}};
-        add_menu_row(popup, 0, divider);
-        add_menu_row(popup, settings_command, settings);
-        add_menu_row(popup, quit_command, quit);
-        SetMenuDefaultItem(popup, 1, FALSE);
-
+    void menu(POINT point) {
+        if (popup || choosing || exiting) return;
         SetForegroundWindow(window);
-        UINT chosen = TrackPopupMenu(popup, TPM_RIGHTBUTTON | TPM_RETURNCMD,
-                                     point.x, point.y, 0, window, nullptr);
-        DestroyMenu(popup);
+        const auto chosen = show_tray_menu(instance, window, point, shortcuts, popup);
         PostMessageW(window, WM_NULL, 0, 0);
         if (chosen) PostMessageW(window, tray_command, chosen, 0);
     }
 
     void invoke(UINT command) {
         if (exiting) return;
+        if (popup) {
+            EndDialog(popup, command);
+            return;
+        }
         if (command == quit_command) {
             // A modal selection still owns the active UI. Close it before quitting.
             if (choosing) return;
@@ -315,12 +174,6 @@ LRESULT CALLBACK handle_tray(HWND window, UINT event, WPARAM w, LPARAM l) {
             PostMessageW(window, tray_command, 1, 0);
         }
         return 0;
-    case WM_MEASUREITEM:
-        if (measure_menu_row(reinterpret_cast<MEASUREITEMSTRUCT*>(l))) return TRUE;
-        break;
-    case WM_DRAWITEM:
-        if (draw_menu_row(reinterpret_cast<const DRAWITEMSTRUCT*>(l))) return TRUE;
-        break;
     case tray_command:
         tray->invoke(static_cast<UINT>(w));
         return 0;

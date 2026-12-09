@@ -5,6 +5,7 @@
 
 #include <commctrl.h>
 #include <shlobj.h>
+#include <windowsx.h>
 
 #include <charconv>
 #include <filesystem>
@@ -105,14 +106,13 @@ struct Dialog {
     HWND owner;
     Shortcuts candidate;
     ui::Colors colors = ui::colors();
-    HBRUSH background = CreateSolidBrush(colors.page);
-    HBRUSH surface = CreateSolidBrush(colors.surface);
+    ui::FloatingFrame frame{};
+    HBRUSH background = CreateSolidBrush(colors.surface);
     HFONT title = nullptr;
 
     ~Dialog() {
         if (title) DeleteObject(title);
         if (background) DeleteObject(background);
-        if (surface) DeleteObject(surface);
     }
 };
 
@@ -187,16 +187,19 @@ void paint_action(const DRAWITEMSTRUCT& item, const ui::Colors& colors) {
     const auto dc = item.hDC;
     const int saved = SaveDC(dc);
     const bool primary = item.CtlID == IDOK;
-    const auto face = primary ? colors.accent : (item.itemState & ODS_SELECTED) ? colors.hover : colors.surface;
-    const auto border = primary ? colors.accent : colors.border;
-    const auto ink = primary ? colors.on_accent : colors.ink;
-    ui::fill(dc, bounds, colors.page);
-    ui::rounded(dc, bounds, px(11), face, border);
-    const RECT glyph{bounds.left + px(12), bounds.top, bounds.left + px(32), bounds.bottom};
+    const bool close = item.CtlID == IDC_SHORTCUT_CLOSE;
+    const bool pressed = (item.itemState & ODS_SELECTED) != 0;
+    const auto face = primary ? colors.active : pressed ? colors.hover : colors.surface;
+    const auto ink = primary ? colors.active_ink : colors.ink;
+    ui::fill(dc, bounds, colors.surface);
+    ui::rounded(dc, bounds, px(13), face, close || primary ? face : colors.separator);
+    const RECT glyph = close ? bounds : RECT{bounds.left + px(11), bounds.top, bounds.left + px(31), bounds.bottom};
     ui::draw_glyph(dc, primary ? ui::Glyph::Check : ui::Glyph::Close, glyph, dpi, ink);
-    if (auto font = SendMessageW(item.hwndItem, WM_GETFONT, 0, 0)) SelectObject(dc, reinterpret_cast<HFONT>(font));
-    ui::text(dc, {glyph.right, bounds.top, bounds.right - px(10), bounds.bottom},
-             primary ? L"保存" : L"取消", ink, DT_CENTER);
+    if (!close) {
+        if (auto font = SendMessageW(item.hwndItem, WM_GETFONT, 0, 0)) SelectObject(dc, reinterpret_cast<HFONT>(font));
+        ui::text(dc, {glyph.right, bounds.top, bounds.right - px(10), bounds.bottom},
+                 primary ? L"保存" : L"取消", ink, DT_CENTER);
+    }
     if ((item.itemState & ODS_FOCUS) && !(item.itemState & ODS_NOFOCUSRECT)) {
         const RECT focus{bounds.left + 3, bounds.top + 3, bounds.right - 3, bounds.bottom - 3};
         DrawFocusRect(dc, &focus);
@@ -212,16 +215,15 @@ void paint_binding(const DRAWITEMSTRUCT& item, Shortcut binding, const ui::Color
     const bool focused = GetFocus() == item.hwndItem;
     const auto bounds = item.rcItem;
     ui::fill(dc, bounds, colors.surface);
-    const RECT field{bounds.left, bounds.top + px(2), bounds.right, bounds.bottom - px(2)};
-    ui::rounded(dc, field, px(10), focused ? colors.hover : colors.page, focused ? colors.accent : colors.page);
-    const auto glyph = RECT{field.right - px(30), field.top, field.right - px(6), field.bottom};
-    ui::draw_glyph(dc, ui::Glyph::Keyboard, glyph, dpi, focused ? colors.active_ink : colors.muted);
+    const RECT field{bounds.left, bounds.top + px(3), bounds.right, bounds.bottom - px(3)};
+    ui::rounded(dc, field, px(12), focused ? colors.active : colors.surface,
+                focused ? colors.accent : colors.separator);
     if (auto font = SendMessageW(item.hwndItem, WM_GETFONT, 0, 0)) SelectObject(dc, reinterpret_cast<HFONT>(font));
     if (binding.key) {
-        ui::draw_keycaps(dc, {field.left + px(7), field.top + px(4), glyph.left - px(3), field.bottom - px(4)},
+        ui::draw_keycaps(dc, {field.left + px(7), field.top + px(3), field.right - px(7), field.bottom - px(3)},
                          shortcut_keys(binding), dpi, colors);
     } else {
-        ui::text(dc, {field.left + px(9), field.top, glyph.left, field.bottom}, L"未设置", colors.muted, DT_LEFT);
+        ui::text(dc, {field.left + px(9), field.top, field.right - px(7), field.bottom}, L"未设置", colors.muted, DT_LEFT);
     }
     if (saved) RestoreDC(dc, saved);
 }
@@ -234,27 +236,22 @@ void paint_dialog(HWND window, const ui::Colors& colors) {
         MapDialogRect(window, &bounds);
         return bounds;
     };
-    const RECT header = units({14, 12, 39, 38});
-    ui::rounded(dc, header, ui::px(12, dpi), colors.accent, colors.accent);
-    ui::draw_glyph(dc, ui::Glyph::Keyboard, header, dpi, colors.on_accent);
-
-    const auto card = units({13, 50, 301, 231});
-    ui::rounded(dc, card, ui::px(15, dpi), colors.surface, colors.border);
-    const RECT area = units({21, 0, 35, 0});
+    RECT client{};
+    GetClientRect(window, &client);
+    ui::fill(dc, client, colors.surface);
+    ui::draw_glyph(dc, ui::Glyph::Keyboard, units({15, 12, 30, 30}), dpi, colors.ink);
+    for (const auto y : {52, 160, 228}) {
+        auto rule = units({16, y, 294, y});
+        rule.bottom = rule.top + 1;
+        ui::fill(dc, rule, colors.separator);
+    }
+    const RECT area = units({16, 0, 30, 0});
     for (std::size_t i = 0; i < tool_names.size(); ++i) {
         RECT row{};
         const auto key = GetDlgItem(window, IDC_SHORTCUT_FIRST + static_cast<int>(i));
         if (!GetWindowRect(key, &row)) continue;
         MapWindowPoints(nullptr, window, reinterpret_cast<POINT*>(&row), 2);
-        const auto size = area.right - area.left;
-        const auto top = (row.top + row.bottom - size) / 2;
-        const RECT tile{area.left, top, area.right, top + size};
-        ui::rounded(dc, tile, ui::px(7, dpi), colors.tile, colors.tile);
-        ui::draw_glyph(dc, ui::tool_glyphs[i], tile, dpi, colors.active_ink);
-        if (i + 1 < tool_names.size()) {
-            const int y = row.bottom + ui::px(2, dpi);
-            ui::fill(dc, {area.left, y, row.right, y + 1}, colors.border);
-        }
+        ui::draw_glyph(dc, ui::tool_glyphs[i], {area.left, row.top, area.right, row.bottom}, dpi, colors.ink);
     }
     EndPaint(window, &paint);
 }
@@ -263,26 +260,41 @@ INT_PTR CALLBACK edit_dialog(HWND window, UINT message, WPARAM w, LPARAM l) {
     if (message == WM_INITDIALOG) {
         auto* state = reinterpret_cast<Dialog*>(l);
         SetWindowLongPtrW(window, DWLP_USER, l);
+        SetWindowTextW(window, L"Pastepin 快捷键");
         set_title_font(window, *state, GetDpiForWindow(window));
         for (std::size_t i = 0; i < state->candidate.size(); ++i) {
             auto input = GetDlgItem(window, IDC_SHORTCUT_FIRST + static_cast<int>(i));
             update_binding(input, i, state->candidate[i]);
             SetWindowSubclass(input, read_shortcut, i, reinterpret_cast<DWORD_PTR>(state));
         }
-        for (const auto id : {IDOK, IDCANCEL})
+        for (const auto id : {IDOK, IDCANCEL, IDC_SHORTCUT_CLOSE})
             SetWindowSubclass(GetDlgItem(window, id), shortcut_action, id, 0);
         SendMessageW(window, DM_SETDEFID, IDOK, 0);
         return TRUE;
     }
     auto* state = reinterpret_cast<Dialog*>(GetWindowLongPtrW(window, DWLP_USER));
     if (!state) return FALSE;
+    if (message == WM_WINDOWPOSCHANGED) {
+        state->frame.sync(window, GetDpiForWindow(window));
+    }
+    if (message == WM_DESTROY) state->frame.close();
+    if (message == WM_NCHITTEST) {
+        POINT point{GET_X_LPARAM(l), GET_Y_LPARAM(l)};
+        ScreenToClient(window, &point);
+        RECT heading{0, 0, 273, 32};
+        MapDialogRect(window, &heading);
+        if (PtInRect(&heading, point)) {
+            SetWindowLongPtrW(window, DWLP_MSGRESULT, HTCAPTION);
+            return TRUE;
+        }
+    }
     if (message == WM_CTLCOLORDLG || message == WM_CTLCOLORSTATIC) {
         const auto dc = reinterpret_cast<HDC>(w);
         const auto id = GetDlgCtrlID(reinterpret_cast<HWND>(l));
         SetBkMode(dc, TRANSPARENT);
         SetTextColor(dc, id == IDC_SHORTCUT_HINT ? state->colors.muted :
                         id == IDC_SHORTCUT_STATUS ? state->colors.error : state->colors.ink);
-        return reinterpret_cast<INT_PTR>(id == -1 && message == WM_CTLCOLORSTATIC ? state->surface : state->background);
+        return reinterpret_cast<INT_PTR>(state->background);
     }
     if (message == WM_PAINT) {
         paint_dialog(window, state->colors);
@@ -292,12 +304,12 @@ INT_PTR CALLBACK edit_dialog(HWND window, UINT message, WPARAM w, LPARAM l) {
         paint_binding(*reinterpret_cast<DRAWITEMSTRUCT*>(l), state->candidate[w - IDC_SHORTCUT_FIRST], state->colors);
         return TRUE;
     }
-    if (message == WM_DRAWITEM && (w == IDOK || w == IDCANCEL)) {
+    if (message == WM_DRAWITEM && (w == IDOK || w == IDCANCEL || w == IDC_SHORTCUT_CLOSE)) {
         paint_action(*reinterpret_cast<DRAWITEMSTRUCT*>(l), state->colors);
         return TRUE;
     }
     if (message == WM_DPICHANGED) set_title_font(window, *state, LOWORD(w));
-    if (message == WM_CLOSE || (message == WM_COMMAND && LOWORD(w) == IDCANCEL)) {
+    if (message == WM_CLOSE || (message == WM_COMMAND && (LOWORD(w) == IDCANCEL || LOWORD(w) == IDC_SHORTCUT_CLOSE))) {
         EndDialog(window, IDCANCEL);
         return TRUE;
     }

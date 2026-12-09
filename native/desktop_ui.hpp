@@ -6,33 +6,31 @@
 
 namespace pastepin::ui {
 
-enum class Glyph { Region, Window, Display, Color, Scroll, Video, Keyboard, Exit, Check, Close };
+enum class Glyph { Region, Window, Display, Color, Scroll, Video, Keyboard, Check, Close };
 inline constexpr std::array tool_glyphs{Glyph::Region, Glyph::Window, Glyph::Display, Glyph::Color,
     Glyph::Scroll, Glyph::Video, Glyph::Video, Glyph::Video};
 static_assert(tool_glyphs.size() == tool_names.size());
 
 struct Colors {
-    COLORREF surface = RGB(252, 253, 255);
-    COLORREF page = RGB(239, 243, 250);
-    COLORREF ink = RGB(29, 41, 67);
-    COLORREF muted = RGB(81, 97, 128);
-    COLORREF border = RGB(217, 225, 241);
-    COLORREF tile = RGB(237, 242, 255);
-    COLORREF hover = RGB(228, 235, 255);
-    COLORREF active_ink = RGB(48, 73, 157);
-    COLORREF accent = RGB(62, 94, 207);
-    COLORREF on_accent = RGB(255, 255, 255);
-    COLORREF error = RGB(154, 49, 58);
+    // Match the screenshot toolbar's surface, ink, and interaction colors.
+    COLORREF surface = RGB(249, 250, 252);
+    COLORREF ink = RGB(47, 57, 72);
+    COLORREF muted = RGB(65, 82, 105);
+    COLORREF separator = RGB(224, 229, 237);
+    COLORREF hover = RGB(235, 239, 245);
+    COLORREF active = RGB(223, 236, 255);
+    COLORREF accent = RGB(47, 117, 247);
+    COLORREF active_ink = RGB(23, 78, 177);
+    COLORREF error = RGB(160, 49, 64);
 };
 
 inline Colors colors() {
     HIGHCONTRASTW high{};
     high.cbSize = sizeof(high);
     if (SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(high), &high, 0) && (high.dwFlags & HCF_HIGHCONTRASTON)) {
-        return {GetSysColor(COLOR_WINDOW), GetSysColor(COLOR_WINDOW), GetSysColor(COLOR_WINDOWTEXT),
-            GetSysColor(COLOR_WINDOWTEXT), GetSysColor(COLOR_WINDOWTEXT), GetSysColor(COLOR_WINDOW),
-            GetSysColor(COLOR_HIGHLIGHT), GetSysColor(COLOR_HIGHLIGHTTEXT), GetSysColor(COLOR_HIGHLIGHT),
-            GetSysColor(COLOR_HIGHLIGHTTEXT), GetSysColor(COLOR_WINDOWTEXT)};
+        return {GetSysColor(COLOR_WINDOW), GetSysColor(COLOR_WINDOWTEXT), GetSysColor(COLOR_WINDOWTEXT),
+            GetSysColor(COLOR_WINDOWTEXT), GetSysColor(COLOR_HIGHLIGHT), GetSysColor(COLOR_HIGHLIGHT),
+            GetSysColor(COLOR_HIGHLIGHT), GetSysColor(COLOR_HIGHLIGHTTEXT), GetSysColor(COLOR_WINDOWTEXT)};
     }
     return {};
 }
@@ -86,18 +84,37 @@ inline void draw_keycaps(HDC dc, RECT area, const std::vector<std::wstring>& key
         const auto right = std::min(area.right, area.left + keycap_width(dc, key, dpi));
         if (right - area.left < px(12, dpi)) break;
         const RECT cap{area.left, area.top, right, area.bottom};
-        rounded(dc, cap, px(7, dpi), colors.surface, colors.border);
+        rounded(dc, cap, px(8, dpi), colors.surface, colors.separator);
         const auto inset = px(4, dpi);
         text(dc, {cap.left + inset, cap.top, cap.right - inset, cap.bottom}, key, colors.ink, DT_CENTER);
         area.left = cap.right + px(4, dpi);
     }
 }
 
+class FloatingFrame {
+public:
+    ~FloatingFrame();
+    FloatingFrame() = default;
+    FloatingFrame(const FloatingFrame&) = delete;
+    FloatingFrame& operator=(const FloatingFrame&) = delete;
+
+    void sync(HWND panel, UINT dpi);
+    void close();
+
+private:
+    HWND shadow_ = nullptr;
+    SIZE body_{};
+    int radius_ = 0;
+    int blur_ = 0;
+    bool syncing_ = false;
+};
+
 inline void draw_glyph(HDC dc, Glyph glyph, RECT bounds, UINT dpi, COLORREF ink) {
-    const int origin_x = (bounds.left + bounds.right - px(16, dpi)) / 2;
-    const int origin_y = (bounds.top + bounds.bottom - px(16, dpi)) / 2;
-    const auto x = [=](int dip) { return origin_x + px(dip, dpi); };
-    const auto y = [=](int dip) { return origin_y + px(dip, dpi); };
+    const int side = px(20, dpi);
+    const int origin_x = (bounds.left + bounds.right - side) / 2;
+    const int origin_y = (bounds.top + bounds.bottom - side) / 2;
+    const auto x = [=](int point) { return origin_x + MulDiv(point, side, 16); };
+    const auto y = [=](int point) { return origin_y + MulDiv(point, side, 16); };
     HPEN pen = CreatePen(PS_SOLID, std::max(1, px(1, dpi)), ink);
     const auto old_pen = SelectObject(dc, pen ? static_cast<HGDIOBJ>(pen) : GetStockObject(DC_PEN));
     if (!pen) SetDCPenColor(dc, ink);
@@ -138,15 +155,11 @@ inline void draw_glyph(HDC dc, Glyph glyph, RECT bounds, UINT dpi, COLORREF ink)
         box(1, 3, 15, 13); line(4, 6, 6, 6); line(7, 6, 9, 6); line(10, 6, 12, 6);
         line(4, 9, 6, 9); line(7, 9, 12, 9);
         break;
-    case Glyph::Exit:
-        line(8, 2, 2, 2); line(2, 2, 2, 14); line(2, 14, 8, 14);
-        line(5, 8, 15, 8); line(11, 4, 15, 8); line(15, 8, 11, 12);
-        break;
     case Glyph::Check:
         line(3, 8, 7, 12); line(7, 12, 14, 4);
         break;
     case Glyph::Close:
-        line(4, 4, 12, 12); line(12, 4, 4, 12);
+        line(3, 3, 13, 13); line(13, 3, 3, 13);
         break;
     }
     SelectObject(dc, old_brush);

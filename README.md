@@ -4,8 +4,8 @@ Pastepin 是 Windows 11 x64 的本地截图和录屏工具。程序使用 C++20 
 
 | 版本 | 启动方式 |
 | --- | --- |
-| [免安装版 EXE](https://pastepin.vercel.app/downloads/Pastepin-0.3.3-win-x64.exe) | 下载后双击 `Pastepin-0.3.3-win-x64.exe` |
-| [精简版 ZIP](https://pastepin.vercel.app/downloads/Pastepin-0.3.3-win-x64-lite.zip) | 解压后运行其中的 `Pastepin-0.3.3-win-x64.exe` |
+| [免安装版 EXE](https://pastepin.vercel.app/downloads/Pastepin-0.3.4-win-x64.exe) | 下载后双击 `Pastepin-0.3.4-win-x64.exe` |
+| [精简版 ZIP](https://pastepin.vercel.app/downloads/Pastepin-0.3.4-win-x64-lite.zip) | 解压后运行其中的 `Pastepin-0.3.4-win-x64.exe` |
 
 ZIP 收录同一个可执行文件，通过压缩减少下载量。两种下载均适用于 Windows 11 x64。[第三方许可和声明](ThirdPartyNotices.txt)
 
@@ -45,7 +45,7 @@ make -j
 make check
 ```
 
-构建结果为 `artifacts/native-win-x64/Pastepin.exe`。发布版以版本号命名，本版为 `Pastepin-0.3.3-win-x64.exe`。ZIP 打包同一个 EXE 和许可声明。
+构建结果为 `artifacts/native-win-x64/Pastepin.exe`。发布版以版本号命名，本版为 `Pastepin-0.3.4-win-x64.exe`。ZIP 打包同一个 EXE 和许可声明。
 
 `make check` 在 Linux 上检查跨屏选区、工具栏停靠、长图一览图和拼接，覆盖负坐标、固定页眉、重复帧、不可靠匹配、重试和撤销。Windows 11 实机验收包括混合 DPI 选区尺寸、浮动工具栏、文字输入、PNG/JPEG、剪贴板、取色，以及录屏回放与音画同步。
 
