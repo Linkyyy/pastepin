@@ -1,6 +1,7 @@
 #include "pastepin.hpp"
 
 #include <shellscalingapi.h>
+#include <windowsx.h>
 
 #include <cmath>
 #include <stdexcept>
@@ -9,6 +10,8 @@ namespace pastepin {
 namespace {
 
 constexpr wchar_t pin_class[] = L"Pastepin.PinnedImage";
+constexpr int grip_x_offset = 0;
+constexpr int grip_y_offset = sizeof(LONG);
 
 BITMAPINFO bitmap_info(int width, int height) {
     BITMAPINFO info{};
@@ -73,10 +76,34 @@ bool show_layer(HWND window, POINT position, SIZE frame, Rect content, const Ima
     return shown;
 }
 
+void move_pin(HWND window, POINT cursor) {
+    const auto x = cursor.x - GetWindowLongW(window, grip_x_offset);
+    const auto y = cursor.y - GetWindowLongW(window, grip_y_offset);
+    SetWindowPos(window, nullptr, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+}
+
 LRESULT CALLBACK pin_proc(HWND window, UINT message, WPARAM wparam, LPARAM lparam) {
     switch (message) {
-    case WM_NCHITTEST: return HTCAPTION;
-    case WM_NCLBUTTONDBLCLK:
+    case WM_LBUTTONDOWN:
+        SetWindowLongW(window, grip_x_offset, GET_X_LPARAM(lparam));
+        SetWindowLongW(window, grip_y_offset, GET_Y_LPARAM(lparam));
+        SetCapture(window);
+        return 0;
+    case WM_MOUSEMOVE:
+        if (GetCapture() == window && (wparam & MK_LBUTTON)) {
+            POINT cursor{};
+            if (GetCursorPos(&cursor)) move_pin(window, cursor);
+            return 0;
+        }
+        break;
+    case WM_LBUTTONUP:
+        if (GetCapture() == window) {
+            POINT cursor{GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)};
+            if (ClientToScreen(window, &cursor)) move_pin(window, cursor);
+            ReleaseCapture();
+        }
+        return 0;
+    case WM_LBUTTONDBLCLK:
         DestroyWindow(window);
         return 0;
     case WM_KEYDOWN:
@@ -96,6 +123,7 @@ void pin_image(Image image, Rect anchor) {
     auto instance = GetModuleHandleW(nullptr);
     WNDCLASSW type{};
     type.style = CS_DBLCLKS;
+    type.cbWndExtra = grip_y_offset + sizeof(LONG);
     type.lpfnWndProc = pin_proc;
     type.hInstance = instance;
     type.hCursor = LoadCursorW(nullptr, IDC_ARROW);
@@ -132,6 +160,10 @@ void pin_image(Image image, Rect anchor) {
         throw std::runtime_error("无法显示桌面贴图。");
     }
     ShowWindow(window, SW_SHOWNOACTIVATE);
+    if (!SetWindowPos(window, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE)) {
+        DestroyWindow(window);
+        throw std::runtime_error("无法将桌面贴图置顶。");
+    }
 }
 
 } // namespace pastepin

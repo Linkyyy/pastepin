@@ -481,11 +481,12 @@ HWND window_at(Point cursor, HWND ignored) {
         auto& search = *reinterpret_cast<Search*>(data);
         RECT raw{};
         if (window == search.ignore || window == search.shell || !IsWindowVisible(window) ||
-            IsIconic(window) || GetWindowTextLengthW(window) == 0 || cloaked(window) ||
-            !GetWindowRect(window, &raw)) {
+            IsIconic(window) || !GetWindowRect(window, &raw)) {
             return TRUE;
         }
-        if (frame_bounds(window, as_rect(raw)).contains(search.cursor)) {
+        const auto bounds = as_rect(raw);
+        if (bounds.contains(search.cursor) && GetWindowTextLengthW(window) != 0 && !cloaked(window) &&
+            frame_bounds(window, bounds).contains(search.cursor)) {
             search.result = window;
             return FALSE;
         }

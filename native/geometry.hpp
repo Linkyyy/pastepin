@@ -1,6 +1,7 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 
 namespace pastepin {
 
@@ -36,6 +37,24 @@ constexpr Rect intersect(Rect first, Rect second) {
     int top = std::max(first.y, second.y);
     return {left, top, std::max(0, std::min(first.right(), second.right()) - left),
             std::max(0, std::min(first.bottom(), second.bottom()) - top)};
+}
+
+constexpr Rect enclosing_rect(Rect first, Rect second) {
+    if (first.empty()) return second;
+    if (second.empty()) return first;
+    return rect_between({std::min(first.x, second.x), std::min(first.y, second.y)},
+                        {std::max(first.right(), second.right()), std::max(first.bottom(), second.bottom())});
+}
+
+constexpr std::array<Rect, 4> subtract_rect(Rect area, Rect cutout) {
+    const auto hole = intersect(area, cutout);
+    if (hole.empty()) return {area, Rect{}, Rect{}, Rect{}};
+    return {{
+        {area.x, area.y, area.width, hole.y - area.y},
+        {area.x, hole.bottom(), area.width, area.bottom() - hole.bottom()},
+        {area.x, hole.y, hole.x - area.x, hole.height},
+        {hole.right(), hole.y, area.right() - hole.right(), hole.height},
+    }};
 }
 
 } // namespace pastepin

@@ -21,6 +21,7 @@ struct Selection {
     Rect bounds;
     Point start;
     Rect region;
+    HMONITOR hint_monitor = nullptr;
     HWND target = nullptr;
     bool window_mode = false;
     bool dragging = false;
@@ -62,7 +63,8 @@ void paint(Selection& selection, HWND window) {
         MONITORINFO info{};
         info.cbSize = sizeof(info);
         Rect monitor = selection.bounds;
-        if (GetMonitorInfoW(MonitorFromPoint({cursor.x, cursor.y}, MONITOR_DEFAULTTONEAREST), &info)) {
+        selection.hint_monitor = MonitorFromPoint({cursor.x, cursor.y}, MONITOR_DEFAULTTONEAREST);
+        if (GetMonitorInfoW(selection.hint_monitor, &info)) {
             auto area = info.rcMonitor;
             monitor = {area.left, area.top, area.right - area.left, area.bottom - area.top};
         }
@@ -80,6 +82,7 @@ void paint(Selection& selection, HWND window) {
 
 void update_target(Selection& state, HWND window) {
     const auto cursor = cursor_position();
+    const auto previous = state.region;
     if (state.window_mode) {
         state.target = window_at(cursor, window);
         try {
@@ -91,6 +94,8 @@ void update_target(Selection& state, HWND window) {
     } else if (state.dragging) {
         state.region = intersect(state.bounds, rect_between(state.start, cursor));
     }
+    if (state.region == previous && (!state.region.empty() ||
+        state.hint_monitor == MonitorFromPoint({cursor.x, cursor.y}, MONITOR_DEFAULTTONEAREST))) return;
     InvalidateRect(window, nullptr, FALSE);
 }
 

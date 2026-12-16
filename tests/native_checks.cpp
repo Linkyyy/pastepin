@@ -50,6 +50,28 @@ void physical_screen_geometry()
     require(selection.contains({374, 249}) && !selection.contains({375, 250}), "half-open pixel edges");
 }
 
+void bounded_selection_repaint()
+{
+    using pastepin::Rect;
+    constexpr Rect before{-18, 3, 25, 17};
+    constexpr Rect after{-16, 5, 26, 16};
+    constexpr auto bounds = pastepin::enclosing_rect(before, after);
+    constexpr auto overlap = pastepin::intersect(before, after);
+    require(bounds == Rect{-18, 3, 28, 18}, "drag bounds cover both positions");
+    for (Rect cutout : {overlap, Rect{}, Rect{20, 0, 3, 12}, bounds, Rect{-34, 8, 28, 35}}) {
+        const auto strips = pastepin::subtract_rect(bounds, cutout);
+        for (int y = bounds.y - 1; y <= bounds.bottom(); ++y) {
+            for (int x = bounds.x - 1; x <= bounds.right(); ++x) {
+                const pastepin::Point pixel{x, y};
+                const auto count = std::count_if(strips.begin(), strips.end(),
+                    [pixel](Rect strip) { return strip.contains(pixel); });
+                require(count == (bounds.contains(pixel) && !cutout.contains(pixel)),
+                    "paint strips cover each changed pixel exactly once");
+            }
+        }
+    }
+}
+
 void toolbar_placement()
 {
     using pastepin::EditorDisplay;
@@ -201,6 +223,8 @@ int main()
     try {
         physical_screen_geometry();
         std::cout << "PASS  Physical selection across monitors\n";
+        bounded_selection_repaint();
+        std::cout << "PASS  Bounded selection repaint across physical pixels\n";
         toolbar_placement();
         std::cout << "PASS  Toolbar docking and high-DPI wrapping\n";
         option_bar_placement();

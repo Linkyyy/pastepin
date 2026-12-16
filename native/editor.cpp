@@ -19,6 +19,7 @@
 #include <memory>
 #include <cwchar>
 #include <cwctype>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -32,6 +33,7 @@ using Clock = std::chrono::steady_clock;
 constexpr wchar_t editor_class[] = L"Pastepin.ScreenshotEditor";
 constexpr UINT_PTR sample_timer = 1;
 constexpr UINT_PTR capture_timer = 2;
+const Gdiplus::Color screen_shade(151, 12, 17, 25);
 const Gdiplus::Color accent(255, 47, 117, 247);
 const Gdiplus::Color mark_color(255, 240, 62, 85);
 
@@ -134,6 +136,10 @@ Gdiplus::Rect gdip_rect(Rect rect) {
 
 RECT native_rect(Rect rect) {
     return {rect.x, rect.y, rect.right(), rect.bottom()};
+}
+
+Rect pixel_rect(const RECT& rect) {
+    return {rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top};
 }
 
 void fill(Gdiplus::Graphics& graphics, Rect rect, const Gdiplus::Brush& brush) {
@@ -326,17 +332,31 @@ void draw_icon(Gdiplus::Graphics& graphics, Icon icon, Rect slot, float scale, G
     }
 }
 
-void blit_image(HDC dc, const Image& image, Point to) {
-    if (image.empty()) return;
+BITMAPINFO bitmap_format(int width, int height) {
     BITMAPINFO bitmap{};
     bitmap.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-    bitmap.bmiHeader.biWidth = image.width;
-    bitmap.bmiHeader.biHeight = -image.height;
+    bitmap.bmiHeader.biWidth = width;
+    bitmap.bmiHeader.biHeight = -height;
     bitmap.bmiHeader.biPlanes = 1;
     bitmap.bmiHeader.biBitCount = 32;
     bitmap.bmiHeader.biCompression = BI_RGB;
+    return bitmap;
+}
+
+void blit_image(HDC dc, const Image& image, Point to) {
+    if (image.empty()) return;
+    const auto bitmap = bitmap_format(image.width, image.height);
     SetDIBitsToDevice(dc, to.x, to.y, image.width, image.height, 0, 0, 0, image.height,
                       image.pixels.data(), &bitmap, DIB_RGB_COLORS);
+}
+
+std::uint32_t shade_pixel(std::uint32_t pixel) {
+    const auto blend = [](unsigned channel, unsigned tint) {
+        const unsigned opacity = screen_shade.GetA();
+        return (channel * (255 - opacity) + tint * opacity + 127) / 255;
+    };
+    return 0xff000000u | (blend((pixel >> 16) & 0xff, screen_shade.GetR()) << 16) |
+        (blend((pixel >> 8) & 0xff, screen_shade.GetG()) << 8) | blend(pixel & 0xff, screen_shade.GetB());
 }
 
 Image pixelate(const Image& source, Rect local, Rect mark, int block_size) {
@@ -624,6 +644,7 @@ public:
             DeleteDC(memory_);
         }
         if (buffer_) DeleteObject(buffer_);
+        if (paint_region_) DeleteObject(paint_region_);
         if (text_font_) DeleteObject(text_font_);
     }
 
@@ -705,6 +726,7 @@ private:
         const Point cursor{GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)};
         switch (msg) {
         case WM_CREATE:
+            paint_region_ = CreateRectRgn(0, 0, 0, 0);
             create_tooltips();
             update_toolbar();
             return 0;
@@ -735,9 +757,13 @@ private:
         case WM_MOUSEWHEEL:
             if (!preview_.empty()) {
                 const int step = GET_WHEEL_DELTA_WPARAM(wparam) / WHEEL_DELTA;
-                preview_offset_ = std::clamp(preview_offset_ - step * std::max(30, selected_.height / 6),
+                const int offset = std::clamp(preview_offset_ - step * std::max(30, selected_.height / 6),
                     0, std::max(0, preview_.height - selected_.height));
-                redraw();
+                if (offset != preview_offset_) {
+                    preview_offset_ = offset;
+                    redraw(selected_);
+                    redraw(overview_bounds_);
+                }
                 return 0;
             }
             break;
@@ -804,31 +830,59 @@ private:
     }
 
     void paint() {
+        const int region_type = paint_region_ ? GetUpdateRgn(hwnd_, paint_region_, FALSE) : ERROR;
         PAINTSTRUCT ps{};
         HDC dc = BeginPaint(hwnd_, &ps);
         if (!dc) return;
+        const auto dirty = intersect(canvas_, pixel_rect(ps.rcPaint));
+        if (dirty.empty()) {
+            EndPaint(hwnd_, &ps);
+            return;
+        }
         try {
             make_buffer(dc);
             HDC target = memory_ ? memory_ : dc;
-            if (!background_.empty()) {
-                blit_image(target, background_, {0, 0});
+            const auto visible = intersect(selected_, canvas_);
+            // Preserve the disjoint edge strips in the update region when a large selection moves.
+            struct {
+                RGNDATAHEADER header;
+                RECT rectangles[32];
+            } region_data{};
+            std::span<const RECT> rectangles{&ps.rcPaint, 1};
+            if (memory_ && region_type == COMPLEXREGION &&
+                GetRegionData(paint_region_, sizeof(region_data), reinterpret_cast<RGNDATA*>(&region_data))) {
+                rectangles = {region_data.rectangles, region_data.header.nCount};
             }
-            blit_image(target, image_, {source_.x, source_.y});
-            GdiFlush();
+            if (memory_) {
+                GdiFlush();
+                for (const auto& rect : rectangles) {
+                    const auto area = intersect(canvas_, pixel_rect(rect));
+                    if (!background_.empty()) restore_pixels(background_, area, {});
+                    restore_pixels(image_, intersect(area, source_), {source_.x, source_.y});
+                    for (auto block : subtract_rect(area, visible)) shade_pixels(block);
+                }
+                if (region_type == COMPLEXREGION)
+                    SelectClipRgn(memory_, paint_region_);
+                else
+                    IntersectClipRect(memory_, dirty.x, dirty.y, dirty.right(), dirty.bottom());
+            } else {
+                blit_image(target, background_, {0, 0});
+                blit_image(target, image_, {source_.x, source_.y});
+                GdiFlush();
+            }
             {
                 Gdiplus::Graphics graphics(target);
-                Gdiplus::SolidBrush shade(Gdiplus::Color(151, 12, 17, 25));
-                Rect visible = intersect(selected_, canvas_);
+                if (memory_ && region_type == COMPLEXREGION) graphics.SetClip(paint_region_);
+                else graphics.SetClip(gdip_rect(dirty));
+                if (!memory_) {
+                    Gdiplus::SolidBrush shade(screen_shade);
+                    for (auto block : subtract_rect(dirty, visible)) fill(graphics, block, shade);
+                }
                 if (visible.empty()) {
-                    fill(graphics, canvas_, shade);
                     if (drag_ == Drag::None) draw_hint(graphics);
                 } else {
-                    fill(graphics, {0, 0, canvas_.width, visible.y}, shade);
-                    fill(graphics, {0, visible.bottom(), canvas_.width, canvas_.height - visible.bottom()}, shade);
-                    fill(graphics, {0, visible.y, visible.x, visible.height}, shade);
-                    fill(graphics, {visible.right(), visible.y, canvas_.width - visible.right(), visible.height}, shade);
                     const auto state = graphics.Save();
-                    graphics.SetClip(gdip_rect(selected_));
+                    graphics.SetClip(gdip_rect(selected_), Gdiplus::CombineModeIntersect);
                     graphics.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
                     if (mode_ == Mode::Edit) {
                         for (std::size_t index = 0; index < marks_.size(); ++index)
@@ -846,9 +900,13 @@ private:
                 if (sample_) draw_sample(graphics, *sample_);
                 graphics.Flush(Gdiplus::FlushIntentionSync);
             }
-            if (memory_)
-                BitBlt(dc, ps.rcPaint.left, ps.rcPaint.top, ps.rcPaint.right - ps.rcPaint.left,
-                    ps.rcPaint.bottom - ps.rcPaint.top, memory_, ps.rcPaint.left, ps.rcPaint.top, SRCCOPY);
+            if (memory_) {
+                SelectClipRgn(memory_, nullptr);
+                for (const auto& rect : rectangles) {
+                    const auto area = intersect(canvas_, pixel_rect(rect));
+                    if (!area.empty()) BitBlt(dc, area.x, area.y, area.width, area.height, memory_, area.x, area.y, SRCCOPY);
+                }
+            }
         } catch (...) {
             EndPaint(hwnd_, &ps);
             throw;
@@ -858,7 +916,9 @@ private:
 
     void make_buffer(HDC dc) {
         if (memory_) return;
-        buffer_ = CreateCompatibleBitmap(dc, canvas_.width, canvas_.height);
+        const auto bitmap = bitmap_format(canvas_.width, canvas_.height);
+        void* pixels = nullptr;
+        buffer_ = CreateDIBSection(dc, &bitmap, DIB_RGB_COLORS, &pixels, nullptr, 0);
         if (!buffer_) return;
         memory_ = CreateCompatibleDC(dc);
         if (!memory_) {
@@ -872,11 +932,32 @@ private:
             DeleteObject(buffer_);
             memory_ = nullptr;
             buffer_ = nullptr;
+            return;
+        }
+        buffer_pixels_ = static_cast<std::uint32_t*>(pixels);
+    }
+
+    void restore_pixels(const Image& source, Rect area, Point origin) {
+        if (area.empty()) return;
+        for (int y = area.y; y < area.bottom(); ++y) {
+            const auto* row = source.pixels.data() + static_cast<std::size_t>(y - origin.y) * source.width;
+            auto* output = buffer_pixels_ + static_cast<std::size_t>(y) * canvas_.width + area.x;
+            std::copy_n(row + area.x - origin.x, area.width, output);
         }
     }
 
+    void shade_pixels(Rect area) {
+        if (area.empty()) return;
+        for (int y = area.y; y < area.bottom(); ++y) {
+            auto* row = buffer_pixels_ + static_cast<std::size_t>(y) * canvas_.width + area.x;
+            std::transform(row, row + area.width, row, shade_pixel);
+        }
+    }
+
+    Rect hint_bounds() const { return {monitor_.x, monitor_.y + 34, monitor_.width, 30}; }
+
     void draw_hint(Gdiplus::Graphics& graphics) {
-        const Rect hint{monitor_.x, monitor_.y + 34, monitor_.width, 30};
+        const auto hint = hint_bounds();
         Gdiplus::Font font(L"Segoe UI", 15.0f, Gdiplus::FontStyleRegular, Gdiplus::UnitPixel);
         Gdiplus::SolidBrush ink(Gdiplus::Color(255, 244, 248, 255));
         Gdiplus::StringFormat centered;
@@ -885,6 +966,23 @@ private:
         graphics.DrawString(L"拖动选择截图区域  ·  Esc 取消", -1, &font,
             Gdiplus::RectF(static_cast<float>(hint.x), static_cast<float>(hint.y),
                 static_cast<float>(hint.width), static_cast<float>(hint.height)), &centered, &ink);
+    }
+
+    Rect selection_badge(Rect selection) const {
+        const auto visible = intersect(selection, monitor_);
+        if (visible.empty()) return {};
+        const int chars = static_cast<int>(std::to_wstring(selection.width).size() +
+                                           std::to_wstring(selection.height).size()) + 3;
+        const int height = dip(20);
+        const int width = dip(8 * chars + 12);
+        if (width > monitor_.width || height > monitor_.height) return {};
+        const int left = std::clamp(visible.x, monitor_.x, monitor_.right() - width);
+        for (const int y : {visible.y - height - dip(5), visible.y + dip(7)}) {
+            const Rect label{left, y, width, height};
+            if (y >= monitor_.y && label.bottom() <= monitor_.bottom() && intersect(label, toolbar_.bounds).empty())
+                return label;
+        }
+        return {};
     }
 
     void draw_selection(Gdiplus::Graphics& graphics) {
@@ -919,26 +1017,13 @@ private:
             }
         }
 
-        const auto visible = intersect(selected_, monitor_);
-        if (!visible.empty()) {
+        const auto label = selection_badge(selected_);
+        if (!label.empty()) {
             std::wstring text = std::to_wstring(selected_.width) + L" × " + std::to_wstring(selected_.height);
-            const int height = dip(20);
-            const int width = dip(8 * static_cast<int>(text.size()) + 12);
-            if (width > monitor_.width || height > monitor_.height) return;
-            const int left = std::clamp(visible.x, monitor_.x, monitor_.right() - width);
-            const int above = visible.y - height - dip(5);
-            const int inside = visible.y + dip(7);
-            for (int y : {above, inside}) {
-                const Rect label{left, y, width, height};
-                if (y < monitor_.y || label.bottom() > monitor_.bottom()
-                    || !intersect(label, toolbar_.bounds).empty())
-                    continue;
-                Gdiplus::SolidBrush badge(accent);
-                graphics.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
-                rounded_rect(graphics, label, 4 * scale_, badge);
-                draw_ui_text(graphics, label, text, dip(12), RGB(255, 255, 255));
-                break;
-            }
+            Gdiplus::SolidBrush badge(accent);
+            graphics.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+            rounded_rect(graphics, label, 4 * scale_, badge);
+            draw_ui_text(graphics, label, text, dip(12), RGB(255, 255, 255));
         }
     }
 
@@ -1149,13 +1234,14 @@ private:
             sampling_ = false;
         }
         if (next != sample_) {
+            if (sample_) redraw(sample_bubble(sample_->point).first);
+            if (next) redraw(sample_bubble(next->point).first);
             sample_ = next;
-            redraw();
         }
     }
 
-    void draw_sample(Gdiplus::Graphics& graphics, const Sample& sample) {
-        const auto& display = selection_display({sample.point.x, sample.point.y, 1, 1}, displays_);
+    std::pair<Rect, float> sample_bubble(Point point) const {
+        const auto& display = selection_display({point.x, point.y, 1, 1}, displays_);
         const auto monitor = display.bounds;
         const float scale = editor_scale(display.dpi);
         const auto px = [scale](int dip) { return editor_pixels(dip, scale); };
@@ -1163,10 +1249,10 @@ private:
         const int height = std::min(px(34), monitor.height);
         const int offset = px(18);
         const std::array origins{
-            Point{sample.point.x + offset, sample.point.y + offset},
-            Point{sample.point.x - offset - width, sample.point.y + offset},
-            Point{sample.point.x + offset, sample.point.y - offset - height},
-            Point{sample.point.x - offset - width, sample.point.y - offset - height}
+            Point{point.x + offset, point.y + offset},
+            Point{point.x - offset - width, point.y + offset},
+            Point{point.x + offset, point.y - offset - height},
+            Point{point.x - offset - width, point.y - offset - height}
         };
         Rect bubble{};
         for (auto origin : origins) {
@@ -1175,20 +1261,26 @@ private:
                 std::clamp(origin.y, monitor.y, monitor.bottom() - height), width, height
             };
             if (bubble.empty()) bubble = candidate;
-            if (!candidate.contains(sample.point) && intersect(candidate, toolbar_.bounds).empty()) {
+            if (!candidate.contains(point) && intersect(candidate, toolbar_.bounds).empty()) {
                 bubble = candidate;
                 break;
             }
         }
+        return {bubble, scale};
+    }
+
+    void draw_sample(Gdiplus::Graphics& graphics, const Sample& sample) {
+        const auto [bubble, scale] = sample_bubble(sample.point);
+        const auto px = [scale](int dip) { return editor_pixels(dip, scale); };
         Gdiplus::SolidBrush surface(Gdiplus::Color(255, 24, 33, 49));
         Gdiplus::SolidBrush white(Gdiplus::Color(255, 255, 255, 255));
         Gdiplus::SolidBrush swatch(Gdiplus::Color(sample.pixel | 0xff000000u));
         graphics.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
         rounded_rect(graphics, bubble, 7 * scale, surface);
-        const Rect chip{bubble.x + px(8), bubble.y + (height - px(16)) / 2, px(16), px(16)};
+        const Rect chip{bubble.x + px(8), bubble.y + (bubble.height - px(16)) / 2, px(16), px(16)};
         fill(graphics, chip, white);
         fill(graphics, {chip.x + 1, chip.y + 1, chip.width - 2, chip.height - 2}, swatch);
-        draw_ui_text(graphics, {chip.right() + px(4), bubble.y, bubble.right() - chip.right() - px(10), height},
+        draw_ui_text(graphics, {chip.right() + px(4), bubble.y, bubble.right() - chip.right() - px(10), bubble.height},
             hex_text(sample.pixel), px(13), RGB(255, 255, 255));
     }
 
@@ -1443,7 +1535,8 @@ private:
         }
         SetCapture(hwnd_);
         update_toolbar();
-        redraw();
+        if (drag_ == Drag::Select && previous_.empty()) redraw(hint_bounds());
+        else redraw();
     }
 
     void double_click(Point point) {
@@ -1472,6 +1565,7 @@ private:
     }
 
     void update_drag(Point point) {
+        const auto previous_selection = selected_;
         const auto available = intersect(canvas_, source_);
         const auto limit = constrain(point, available);
         switch (drag_) {
@@ -1523,7 +1617,11 @@ private:
         }
         case Drag::None: return;
         }
-        redraw();
+        if (drag_ == Drag::Select || drag_ == Drag::Move || drag_ == Drag::Resize) {
+            if (selected_ != previous_selection) redraw_selection(previous_selection);
+        } else {
+            redraw();
+        }
     }
 
     void mouse_up(Point point) {
@@ -2357,6 +2455,26 @@ private:
         return image;
     }
 
+    void redraw_selection(Rect previous) {
+        const auto before = intersect(previous, canvas_);
+        const auto after = intersect(selected_, canvas_);
+        const auto changed = enclosing_rect(before, after);
+        if (!changed.empty()) {
+            // The interior of both selections keeps its original pixels and annotation clip.
+            const auto unchanged = outset(intersect(before, after), -2);
+            for (auto area : subtract_rect(outset(changed, 2), unchanged)) redraw(area);
+        }
+        redraw(selection_badge(previous));
+        redraw(selection_badge(selected_));
+    }
+
+    void redraw(Rect region) {
+        const auto area = intersect(canvas_, region);
+        if (area.empty()) return;
+        const auto bounds = native_rect(area);
+        InvalidateRect(hwnd_, &bounds, FALSE);
+    }
+
     void redraw() { InvalidateRect(hwnd_, nullptr, FALSE); }
 
     Rect desktop_{};
@@ -2436,6 +2554,8 @@ private:
     HDC memory_ = nullptr;
     HBITMAP buffer_ = nullptr;
     HGDIOBJ old_bitmap_ = nullptr;
+    std::uint32_t* buffer_pixels_ = nullptr;
+    HRGN paint_region_ = nullptr;
 };
 
 } // namespace
